@@ -39,7 +39,8 @@
 
   function cartInVisualRange(inputId){
     const n = parseInt(document.getElementById(inputId).value, 10);
-    return Number.isInteger(n) && n >= 1 && n <= 14;
+    const bounds = getTemplates().cartbin.validation.xxx;
+    return Number.isInteger(n) && n >= bounds.min && n <= bounds.max;
   }
 
   function buildCartMap(id, onPick){
