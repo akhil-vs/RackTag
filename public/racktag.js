@@ -1,6 +1,7 @@
 (function(){
-  // populate button-group selectors (levels A–N, bin slots 1–12)
+  // populate button-group selectors (bin levels A–N, cart levels A–E, slots 1–12)
   const letters = Array.from({length:14}, (_,i)=>String.fromCharCode(65+i)); // A–N
+  const cartLevels = ['A', 'B', 'C', 'D', 'E'];
   const slots = Array.from({length:12}, (_,i)=>String(i+1)); // 1–12
 
   function buildButtonGroup(id, values){
@@ -21,10 +22,10 @@
   }
 
   buildButtonGroup('bin-y', letters);
-  buildButtonGroup('cartbin-y', letters);
+  buildButtonGroup('cartbin-y', cartLevels);
   buildButtonGroup('cartbin-z', slots);
 
-  const CART_MAP_LEVELS = ['A', 'B', 'C', 'D'];
+  const CART_MAP_LEVELS = cartLevels;
   const CART_MAP_SLOTS = slots;
 
   function cartMapBins(){
