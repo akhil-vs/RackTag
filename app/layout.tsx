@@ -52,7 +52,7 @@ export default function RootLayout({
           strategy="lazyOnload"
         />
           <Script src="/speech-parse.js?v=1" strategy="afterInteractive" />
-          <Script src="/racktag.js?v=13" strategy="afterInteractive" />
+          <Script src="/racktag.js?v=14" strategy="afterInteractive" />
       </body>
     </html>
   );
