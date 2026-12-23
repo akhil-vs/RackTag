@@ -361,6 +361,7 @@ export async function getUsageInsights(days = 30) {
       COUNT(DISTINCT session_id) AS unique_sessions,
       COUNT(*) FILTER (WHERE event_type = 'scan_barcode') AS barcode_scans,
       COUNT(*) FILTER (WHERE event_type = 'scan_text') AS text_scans,
+      COUNT(*) FILTER (WHERE event_type = 'speech_result') AS speech_results,
       COUNT(*) FILTER (WHERE event_type = 'print_sheet') AS print_sheets,
       COUNT(*) FILTER (WHERE event_type = 'app_open') AS app_opens
     FROM usage_events
@@ -386,7 +387,7 @@ export async function getUsageInsights(days = 30) {
   `;
   const { rows: scanRatio } = await sql`
     SELECT
-      COUNT(*) FILTER (WHERE event_type IN ('scan_barcode', 'scan_text')) AS scans,
+      COUNT(*) FILTER (WHERE event_type IN ('scan_barcode', 'scan_text', 'speech_result')) AS scans,
       COUNT(*) FILTER (WHERE event_type = 'tab_change' AND tab = 'scan') AS scan_tab_visits
     FROM usage_events
     WHERE created_at >= NOW() - (${days}::text || ' days')::interval

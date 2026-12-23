@@ -510,7 +510,7 @@
   }
   #scan-mode{
     display:grid;
-    grid-template-columns:repeat(3, minmax(0, 1fr));
+    grid-template-columns:repeat(4, minmax(0, 1fr));
     gap:6px;
   }
   #scan-mode .opt{
@@ -552,8 +552,27 @@
     border-color:var(--error);
   }
   #scan-camera-block[hidden],
-  #pack-station-card[hidden]{
+  #pack-station-card[hidden],
+  #speak-block[hidden]{
     display:none !important;
+  }
+  .speak-parse{
+    margin:0 0 14px;
+    padding:10px 12px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    background:var(--bg-raised);
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12px;
+    line-height:1.45;
+    color:var(--text);
+  }
+  .speak-parse strong{
+    color:var(--yellow);
+    font-weight:700;
+  }
+  #speakStartBtn.is-listening{
+    box-shadow:0 0 0 3px rgba(255, 215, 0, 0.35);
   }
   .pack-station-card{
     display:flex;
@@ -1302,6 +1321,9 @@
   }
 
   @media (max-width:480px){
+    #scan-mode{
+      grid-template-columns:repeat(2, minmax(0, 1fr));
+    }
     .brand-tagline{ font-size:10px; }
     .topbar-head{ align-items:center; }
     .theme-picker select{ min-width:92px; font-size:10px; padding:5px 8px; }

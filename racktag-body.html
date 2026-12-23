@@ -174,6 +174,7 @@
           <div class="btn-group" id="scan-mode" data-value="barcode">
             <div class="opt selected" data-v="barcode">Barcode</div>
             <div class="opt" data-v="text">Read text</div>
+            <div class="opt" data-v="speak">Speak</div>
             <div class="opt" data-v="pack">Pack QR</div>
           </div>
           <div class="hint scan-hint" id="scan-mode-hint">Barcode mode — point at a barcode and hold steady.</div>
@@ -206,6 +207,21 @@
           </div>
         </div>
 
+        <div id="speak-block" hidden>
+          <div class="field">
+            <div class="field-label-row">
+              <label>Microphone</label>
+              <span class="field-meta show-mobile" id="speakMicMeta">Idle</span>
+            </div>
+            <div class="btn-row scan-camera-row">
+              <button class="btn accent" id="speakStartBtn" type="button">Start listening</button>
+              <button class="btn secondary" id="speakStopBtn" type="button" disabled>Stop</button>
+            </div>
+          </div>
+          <div id="speak-status" class="scan-status">Mic is off. Listening uses the browser speech service; RackTag does not store audio.</div>
+          <div id="speak-parse" class="speak-parse" hidden></div>
+        </div>
+
         <div id="pack-station-card" class="pack-station-card" hidden>
           <div class="pack-station-kicker">Pack station QR</div>
           <div id="packStationQr" class="pack-station-qr"></div>
@@ -214,10 +230,10 @@
 
         <div class="field" id="scan-value-field">
           <div class="field-label-row">
-            <label for="scan-value">Scanned value</label>
+            <label for="scan-value" id="scanValueLabel">Scanned value</label>
           </div>
-          <input type="text" id="scan-value" placeholder="Decoded value appears here — or type it manually">
-          <div class="err-msg">Enter or scan a value.</div>
+          <input type="text" id="scan-value" maxlength="256" placeholder="Decoded value appears here — or type it manually">
+          <div class="err-msg" id="scanValueError">Enter or scan a value.</div>
         </div>
       </div>
 

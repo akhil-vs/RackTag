@@ -51,7 +51,8 @@ export default function RootLayout({
           src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"
           strategy="lazyOnload"
         />
-          <Script src="/racktag.js?v=12" strategy="afterInteractive" />
+          <Script src="/speech-parse.js?v=1" strategy="afterInteractive" />
+          <Script src="/racktag.js?v=13" strategy="afterInteractive" />
       </body>
     </html>
   );

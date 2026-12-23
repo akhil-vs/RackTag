@@ -12,7 +12,7 @@ ORDER BY day DESC;
 
 -- Scan vs manual signal
 SELECT
-  COUNT(*) FILTER (WHERE event_type IN ('scan_barcode', 'scan_text')) AS scans,
+  COUNT(*) FILTER (WHERE event_type IN ('scan_barcode', 'scan_text', 'speech_result')) AS scans,
   COUNT(*) FILTER (WHERE event_type = 'tab_change' AND tab = 'scan') AS scan_tab_visits,
   COUNT(*) FILTER (WHERE event_type IN ('download_png', 'add_to_sheet', 'print_sheet') AND tab <> 'scan') AS manual_labels
 FROM usage_events
