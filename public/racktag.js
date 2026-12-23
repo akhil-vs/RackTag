@@ -335,6 +335,7 @@
 
     if(activeTab === 'scan' && tabKey !== 'scan'){
       try { stopCamera(); } catch(_) {}
+      try { stopSpeech(); } catch(_) {}
     }
 
     actionAttempted = false;
@@ -455,8 +456,41 @@
     if(tab === 'scan'){
       const raw = document.getElementById('scan-value').value;
       const val = raw.trim();
+      const speakMode = typeof getScanMode === 'function' && getScanMode() === 'speak';
+      const errEl = document.getElementById('scanValueError');
+      if(speakMode){
+        const parsed = parseHeardValue(val);
+        if(touchErrors) updateSpeakParse(parsed, val);
+        if(!val){
+          if(touchErrors){
+            if(errEl) errEl.textContent = 'Enter or speak a value.';
+            setError('scan-value-field', actionAttempted);
+          }
+          markInvalid(touchErrors, false, true);
+          return null;
+        }
+        if(!parsed.ok){
+          if(touchErrors){
+            if(errEl) errEl.textContent = parsed.error || 'Could not turn that phrase into a label.';
+            setError('scan-value-field', true);
+          }
+          markInvalid(touchErrors, true, false);
+          return null;
+        }
+        if(touchErrors){
+          if(errEl) errEl.textContent = 'Enter or speak a value.';
+          setError('scan-value-field', false);
+          lastIssue = 'ready';
+          actionAttempted = false;
+          applyParsedFields(parsed);
+        }
+        return parsed.code;
+      }
       const ok = val.length > 0;
-      if(touchErrors) setError('scan-value-field', !ok && actionAttempted);
+      if(touchErrors){
+        if(errEl) errEl.textContent = 'Enter or scan a value.';
+        setError('scan-value-field', !ok && actionAttempted);
+      }
       if(!ok){
         markInvalid(touchErrors, false, true);
         return null;
@@ -627,6 +661,7 @@
   const scanModeLabels = {
     barcode: 'Barcode',
     text: 'Read text',
+    speak: 'Speak',
     pack: 'Pack QR'
   };
 
@@ -694,6 +729,7 @@
   const scanModeHints = {
     barcode: 'Barcode mode — point at a barcode and hold steady. Works with UPC, EAN, Code 128, Code 39 and similar formats.',
     text: 'Read text mode — fill the frame with the text on screen, hold steady, then tap Scan words. For phone/computer screens, reduce glare and use max brightness.',
+    speak: 'Speak mode — tap Start listening and say a payload, or a warehouse phrase such as bin 105 C 1234, cart 42, or cart 42 C 3. Confirm the text before printing.',
     pack: 'Shows the static pack station QR for MAN1-FC-PACK-1. Hold the screen up to scan it, or add the label to the print sheet.'
   };
 
@@ -705,6 +741,7 @@
 
   function applyScanMode(mode){
     if(scanStream || zxReader) stopCamera();
+    stopSpeech();
     hideScanPicker();
     clearWordBoxes();
     scanModeGroup.dataset.value = mode;
@@ -713,16 +750,25 @@
     });
     if(scanModeHint) scanModeHint.textContent = scanModeHints[mode] || scanModeHints.barcode;
     const pack = mode === 'pack';
+    const speak = mode === 'speak';
     const cameraBlock = document.getElementById('scan-camera-block');
     const packCard = document.getElementById('pack-station-card');
-    if(cameraBlock) cameraBlock.hidden = pack;
+    const speakBlock = document.getElementById('speak-block');
+    const valueLabel = document.getElementById('scanValueLabel');
+    if(cameraBlock) cameraBlock.hidden = pack || speak;
     if(packCard) packCard.hidden = !pack;
+    if(speakBlock) speakBlock.hidden = !speak;
+    if(valueLabel) valueLabel.textContent = speak ? 'Heard value' : 'Scanned value';
     if(scanValue){
       scanValue.readOnly = pack;
+      scanValue.placeholder = speak
+        ? 'Spoken text appears here — or type a phrase or payload'
+        : 'Decoded value appears here — or type it manually';
       if(pack) scanValue.value = PACK_STATION_QR;
       else if(scanValue.value.trim() === PACK_STATION_QR) scanValue.value = '';
     }
     if(pack) renderPackStationQr();
+    else if(speak) setSpeakStatus('Mic is off. Listening uses the browser speech service; RackTag does not store audio.');
     else setScanStatus('Camera is off.');
     refresh();
   }
@@ -1126,6 +1172,212 @@
     setScanStatus('Camera is off.');
   });
 
+  const speakStartBtn = document.getElementById('speakStartBtn');
+  const speakStopBtn = document.getElementById('speakStopBtn');
+  const speakStatus = document.getElementById('speak-status');
+  const speakParseEl = document.getElementById('speak-parse');
+  let speechRec = null;
+  let speechListening = false;
+
+  function parseHeardValue(text){
+    const heard = String(text || '').trim();
+    if(window.RackTagSpeech && typeof window.RackTagSpeech.parseSpeechPayload === 'function'){
+      return window.RackTagSpeech.parseSpeechPayload(heard, getTemplates());
+    }
+    if(!heard) return { ok: false, kind: 'empty', heard: '', error: 'Enter or speak a value.' };
+    return { ok: true, kind: 'custom', heard: heard, code: heard };
+  }
+
+  function applyParsedFields(parsed){
+    if(!parsed || !parsed.ok || !parsed.fields) return;
+    if(parsed.kind === 'bin'){
+      const aisle = document.getElementById('bin-xxx');
+      const binId = document.getElementById('bin-zzzz');
+      if(aisle) aisle.value = String(parsed.fields.xxx);
+      if(binId) binId.value = String(parsed.fields.zzzz);
+      selectGroupValue('bin-y', parsed.fields.y);
+    } else if(parsed.kind === 'cart'){
+      const cart = document.getElementById('cart-xxx');
+      if(cart) cart.value = String(parsed.fields.xxx);
+    } else if(parsed.kind === 'cartbin'){
+      const cart = document.getElementById('cartbin-xxx');
+      if(cart) cart.value = String(parsed.fields.xxx);
+      selectGroupValue('cartbin-y', parsed.fields.y);
+      selectGroupValue('cartbin-z', String(parsed.fields.z));
+    }
+  }
+
+  function updateSpeakParse(parsed, raw){
+    if(!speakParseEl) return;
+    const speakMode = getScanMode() === 'speak';
+    if(!speakMode || !String(raw || '').trim()){
+      speakParseEl.hidden = true;
+      speakParseEl.textContent = '';
+      return;
+    }
+    speakParseEl.hidden = false;
+    if(parsed && parsed.ok && parsed.kind !== 'custom'){
+      const labels = { bin: 'Bin', cart: 'Cart', cartbin: 'Cart bin' };
+      speakParseEl.replaceChildren();
+      const kind = document.createElement('span');
+      kind.textContent = (labels[parsed.kind] || 'Label') + ' · ';
+      const code = document.createElement('strong');
+      code.textContent = parsed.code;
+      speakParseEl.appendChild(kind);
+      speakParseEl.appendChild(code);
+      return;
+    }
+    if(parsed && !parsed.ok){
+      speakParseEl.textContent = parsed.error || 'Could not turn that phrase into a label.';
+      return;
+    }
+    speakParseEl.textContent = 'Custom QR · ' + (parsed && parsed.code ? parsed.code : raw);
+  }
+
+  function setSpeakStatus(text, cls){
+    if(speakStatus){
+      speakStatus.textContent = text;
+      speakStatus.className = 'scan-status' + (cls ? ' ' + cls : '');
+    }
+    const meta = document.getElementById('speakMicMeta');
+    if(meta){
+      if(speechListening) meta.textContent = 'Listening';
+      else if(cls === 'success') meta.textContent = 'Heard';
+      else if(cls === 'loading') meta.textContent = 'Listening';
+      else if(cls === 'fail') meta.textContent = 'Error';
+      else meta.textContent = 'Idle';
+    }
+  }
+
+  function getSpeechRecognitionCtor(){
+    return window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  }
+
+  function stopSpeech(){
+    speechListening = false;
+    if(speechRec){
+      try { speechRec.onresult = null; speechRec.onerror = null; speechRec.onend = null; speechRec.stop(); } catch(e){}
+      speechRec = null;
+    }
+    if(speakStartBtn){
+      speakStartBtn.disabled = false;
+      speakStartBtn.classList.remove('is-listening');
+    }
+    if(speakStopBtn) speakStopBtn.disabled = true;
+    const meta = document.getElementById('speakMicMeta');
+    if(meta && meta.textContent === 'Listening') meta.textContent = 'Idle';
+  }
+
+  function applySpeechAlternatives(alternatives){
+    const list = (alternatives || []).map(function(item){ return String(item || '').trim(); }).filter(Boolean);
+    if(!list.length){
+      setSpeakStatus('No speech was recognized — try again or type the value.', 'fail');
+      return;
+    }
+    const parsed = (window.RackTagSpeech && window.RackTagSpeech.parseBestAlternative)
+      ? window.RackTagSpeech.parseBestAlternative(list, getTemplates())
+      : parseHeardValue(list[0]);
+    if(scanValue) scanValue.value = parsed.heard || list[0];
+    applyParsedFields(parsed);
+    if(parsed.ok && parsed.kind !== 'custom'){
+      setSpeakStatus('Heard: ' + (parsed.heard || list[0]) + ' → ' + parsed.code, 'success');
+    } else if(parsed.ok){
+      setSpeakStatus('Heard: ' + (parsed.code || list[0]), 'success');
+    } else {
+      setSpeakStatus(parsed.error || 'Could not turn that phrase into a label.', 'fail');
+    }
+    trackUsage('speech_result', {
+      labelCode: parsed.ok ? parsed.code : (parsed.heard || list[0]),
+      scanMode: 'speak',
+      metadata: { kind: parsed.kind || 'custom', heard: parsed.heard || list[0] }
+    });
+    refresh();
+  }
+
+  function handleSpeechError(event){
+    const code = event && event.error;
+    let msg = 'Speech recognition failed — type the value manually below.';
+    if(code === 'not-allowed' || code === 'service-not-allowed'){
+      msg = 'Microphone permission was blocked. Check the browser site permissions, or type the value manually.';
+    } else if(code === 'audio-capture'){
+      msg = 'No microphone was found on this device. Type the value manually below.';
+    } else if(code === 'no-speech'){
+      msg = 'No speech was heard — tap Start listening and try again.';
+    } else if(code === 'network'){
+      msg = 'Speech recognition needs a network connection in this browser. Type the value manually, or try again.';
+    }
+    stopSpeech();
+    setSpeakStatus(msg, 'fail');
+  }
+
+  function startSpeech(){
+    const Ctor = getSpeechRecognitionCtor();
+    if(!Ctor){
+      setSpeakStatus('This browser does not support speech recognition. Type the value manually below.', 'fail');
+      return;
+    }
+    stopSpeech();
+    speechRec = new Ctor();
+    speechRec.lang = (navigator.language && navigator.language.toLowerCase().indexOf('en') === 0) ? navigator.language : 'en-US';
+    speechRec.interimResults = true;
+    speechRec.continuous = false;
+    speechRec.maxAlternatives = 3;
+    speechListening = true;
+    if(speakStartBtn){
+      speakStartBtn.disabled = true;
+      speakStartBtn.classList.add('is-listening');
+    }
+    if(speakStopBtn) speakStopBtn.disabled = false;
+    setSpeakStatus('Listening… say the payload or warehouse location.', 'loading');
+    trackUsage('mic_start', { scanMode: 'speak', metadata: { mode: 'speak' } });
+
+    speechRec.onresult = function(event){
+      let interim = '';
+      let finalAlts = null;
+      for(let i = event.resultIndex; i < event.results.length; i++){
+        const result = event.results[i];
+        if(result.isFinal){
+          finalAlts = [];
+          for(let a = 0; a < result.length; a++) finalAlts.push(result[a].transcript);
+        } else if(result[0]) {
+          interim += result[0].transcript;
+        }
+      }
+      if(interim) setSpeakStatus('Hearing: ' + interim, 'loading');
+      if(finalAlts) applySpeechAlternatives(finalAlts);
+    };
+    speechRec.onerror = handleSpeechError;
+    speechRec.onend = function(){
+      const stillListening = speechListening;
+      speechListening = false;
+      speechRec = null;
+      if(speakStartBtn){
+        speakStartBtn.disabled = false;
+        speakStartBtn.classList.remove('is-listening');
+      }
+      if(speakStopBtn) speakStopBtn.disabled = true;
+      const meta = document.getElementById('speakMicMeta');
+      if(meta && meta.textContent === 'Listening' && !(speakStatus && speakStatus.classList.contains('success'))){
+        meta.textContent = speakStatus && speakStatus.classList.contains('fail') ? 'Error' : 'Idle';
+      }
+      if(stillListening && speakStatus && speakStatus.classList.contains('loading')){
+        setSpeakStatus('Mic is off. Listening uses the browser speech service; RackTag does not store audio.');
+      }
+    };
+    try {
+      speechRec.start();
+    } catch(err) {
+      setSpeakStatus('Could not start the microphone. Type the value manually below.', 'fail');
+      stopSpeech();
+    }
+  }
+
+  if(speakStartBtn) speakStartBtn.addEventListener('click', startSpeech);
+  if(speakStopBtn) speakStopBtn.addEventListener('click', function(){
+    stopSpeech();
+    setSpeakStatus('Mic is off. Listening uses the browser speech service; RackTag does not store audio.');
+  });
+
   // ---- composite canvas for PNG download ----
   function buildTagCanvas(code, callback){
     const tmp = document.createElement('div');
@@ -1346,7 +1598,11 @@
         selectGroupValue('cartbin-y', 'A');
         selectGroupValue('cartbin-z', '1');
       } else if(activeTab === 'scan'){
+        stopSpeech();
         document.getElementById('scan-value').value = '';
+        if(getScanMode() === 'speak'){
+          setSpeakStatus('Mic is off. Listening uses the browser speech service; RackTag does not store audio.');
+        }
       }
       refresh();
     });

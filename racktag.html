@@ -552,7 +552,7 @@ if(window.caches){
   }
   #scan-mode{
     display:grid;
-    grid-template-columns:repeat(3, minmax(0, 1fr));
+    grid-template-columns:repeat(4, minmax(0, 1fr));
     gap:6px;
   }
   #scan-mode .opt{
@@ -594,8 +594,27 @@ if(window.caches){
     border-color:var(--error);
   }
   #scan-camera-block[hidden],
-  #pack-station-card[hidden]{
+  #pack-station-card[hidden],
+  #speak-block[hidden]{
     display:none !important;
+  }
+  .speak-parse{
+    margin:0 0 14px;
+    padding:10px 12px;
+    border:1px solid var(--border);
+    border-radius:12px;
+    background:var(--bg-raised);
+    font-family:'IBM Plex Mono', monospace;
+    font-size:12px;
+    line-height:1.45;
+    color:var(--text);
+  }
+  .speak-parse strong{
+    color:var(--yellow);
+    font-weight:700;
+  }
+  #speakStartBtn.is-listening{
+    box-shadow:0 0 0 3px rgba(255, 215, 0, 0.35);
   }
   .pack-station-card{
     display:flex;
@@ -1344,6 +1363,9 @@ if(window.caches){
   }
 
   @media (max-width:480px){
+    #scan-mode{
+      grid-template-columns:repeat(2, minmax(0, 1fr));
+    }
     .brand-tagline{ font-size:10px; }
     .topbar-head{ align-items:center; }
     .theme-picker select{ min-width:92px; font-size:10px; padding:5px 8px; }
@@ -2354,6 +2376,7 @@ if(window.caches){
 </head>
 <body>
 
+
 <div class="topbar">
   <div class="topbar-head">
     <div class="brand">
@@ -2529,6 +2552,7 @@ if(window.caches){
           <div class="btn-group" id="scan-mode" data-value="barcode">
             <div class="opt selected" data-v="barcode">Barcode</div>
             <div class="opt" data-v="text">Read text</div>
+            <div class="opt" data-v="speak">Speak</div>
             <div class="opt" data-v="pack">Pack QR</div>
           </div>
           <div class="hint scan-hint" id="scan-mode-hint">Barcode mode — point at a barcode and hold steady.</div>
@@ -2561,6 +2585,21 @@ if(window.caches){
           </div>
         </div>
 
+        <div id="speak-block" hidden>
+          <div class="field">
+            <div class="field-label-row">
+              <label>Microphone</label>
+              <span class="field-meta show-mobile" id="speakMicMeta">Idle</span>
+            </div>
+            <div class="btn-row scan-camera-row">
+              <button class="btn accent" id="speakStartBtn" type="button">Start listening</button>
+              <button class="btn secondary" id="speakStopBtn" type="button" disabled>Stop</button>
+            </div>
+          </div>
+          <div id="speak-status" class="scan-status">Mic is off. Listening uses the browser speech service; RackTag does not store audio.</div>
+          <div id="speak-parse" class="speak-parse" hidden></div>
+        </div>
+
         <div id="pack-station-card" class="pack-station-card" hidden>
           <div class="pack-station-kicker">Pack station QR</div>
           <div id="packStationQr" class="pack-station-qr"></div>
@@ -2569,10 +2608,10 @@ if(window.caches){
 
         <div class="field" id="scan-value-field">
           <div class="field-label-row">
-            <label for="scan-value">Scanned value</label>
+            <label for="scan-value" id="scanValueLabel">Scanned value</label>
           </div>
-          <input type="text" id="scan-value" placeholder="Decoded value appears here — or type it manually">
-          <div class="err-msg">Enter or scan a value.</div>
+          <input type="text" id="scan-value" maxlength="256" placeholder="Decoded value appears here — or type it manually">
+          <div class="err-msg" id="scanValueError">Enter or scan a value.</div>
         </div>
       </div>
 
@@ -2696,7 +2735,8 @@ if(window.caches){
   </div>
 </nav>
 
-<script src="/racktag.js?v=12"></script>
+<script src="/speech-parse.js?v=1"></script>
+<script src="/racktag.js?v=13"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

@@ -27,6 +27,7 @@ export default async function InsightsPage() {
               <Metric label="Print sheets" value={summary?.print_sheets ?? "0"} />
               <Metric label="Barcode scans" value={summary?.barcode_scans ?? "0"} />
               <Metric label="Text scans" value={summary?.text_scans ?? "0"} />
+              <Metric label="Speech results" value={summary?.speech_results ?? "0"} />
               <Metric label="Pilot-ready leads" value={String(willingCount)} />
               <Metric label="Interviews logged" value={String(interviewed)} />
             </div>
