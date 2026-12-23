@@ -91,14 +91,29 @@
     });
   }
 
+  function splitMixedToken(token) {
+    var parts = String(token || "").match(/[a-z]+|\d+/g);
+    return parts && parts.length ? parts : [token];
+  }
+
   function tokenize(text) {
-    return String(text || "")
+    var raw = String(text || "")
       .toLowerCase()
       .replace(/&/g, " and ")
       .replace(/[^a-z0-9]+/g, " ")
       .trim()
       .split(/\s+/)
       .filter(Boolean);
+    var out = [];
+    var i;
+    var parts;
+    var j;
+    for (i = 0; i < raw.length; i++) {
+      // Speech recognition often glues warehouse segments, e.g. "42 C 3" -> "42C3".
+      parts = splitMixedToken(raw[i]);
+      for (j = 0; j < parts.length; j++) out.push(parts[j]);
+    }
+    return out;
   }
 
   function asLetter(token) {
