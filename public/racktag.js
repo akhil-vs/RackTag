@@ -1178,6 +1178,12 @@
   const speakParseEl = document.getElementById('speak-parse');
   let speechRec = null;
   let speechListening = false;
+  let speechWanted = false;
+  let speechSession = 0;
+  let speechEndedAt = 0;
+  let speechStartTimer = null;
+  const SPEECH_RESTART_MS = 450;
+  const SPEECH_START_RETRIES = 5;
 
   function parseHeardValue(text){
     const heard = String(text || '').trim();
@@ -1253,19 +1259,70 @@
     return window.SpeechRecognition || window.webkitSpeechRecognition || null;
   }
 
-  function stopSpeech(){
-    speechListening = false;
-    if(speechRec){
-      try { speechRec.onresult = null; speechRec.onerror = null; speechRec.onend = null; speechRec.stop(); } catch(e){}
-      speechRec = null;
+  function clearSpeechStartTimer(){
+    if(speechStartTimer){
+      clearTimeout(speechStartTimer);
+      speechStartTimer = null;
     }
+  }
+
+  function setSpeakControls(listening){
     if(speakStartBtn){
-      speakStartBtn.disabled = false;
-      speakStartBtn.classList.remove('is-listening');
+      speakStartBtn.disabled = !!listening;
+      speakStartBtn.classList.toggle('is-listening', !!listening);
     }
-    if(speakStopBtn) speakStopBtn.disabled = true;
+    if(speakStopBtn) speakStopBtn.disabled = !listening;
+  }
+
+  function releaseSpeechRecognition(rec, onReleased){
+    if(!rec){
+      if(onReleased) onReleased();
+      return;
+    }
+    let released = false;
+    function finish(){
+      if(released) return;
+      released = true;
+      speechEndedAt = Date.now();
+      if(onReleased) onReleased();
+    }
+    rec.onresult = null;
+    rec.onerror = null;
+    rec.onspeechend = null;
+    rec.onend = finish;
+    try {
+      rec.abort();
+    } catch(e){
+      try { rec.stop(); } catch(_){}
+      finish();
+      return;
+    }
+    setTimeout(finish, 600);
+  }
+
+  function stopSpeech(){
+    speechWanted = false;
+    speechSession += 1;
+    speechListening = false;
+    clearSpeechStartTimer();
+    const rec = speechRec;
+    speechRec = null;
+    setSpeakControls(false);
     const meta = document.getElementById('speakMicMeta');
     if(meta && meta.textContent === 'Listening') meta.textContent = 'Idle';
+    if(rec) releaseSpeechRecognition(rec);
+  }
+
+  function haltSpeechThen(next){
+    clearSpeechStartTimer();
+    const rec = speechRec;
+    speechRec = null;
+    speechListening = false;
+    if(!rec){
+      next();
+      return;
+    }
+    releaseSpeechRecognition(rec, next);
   }
 
   function applySpeechAlternatives(alternatives){
@@ -1306,32 +1363,33 @@
     } else if(code === 'network'){
       msg = 'Speech recognition needs a network connection in this browser. Type the value manually, or try again.';
     }
+    if(code === 'aborted'){
+      stopSpeech();
+      return;
+    }
     stopSpeech();
     setSpeakStatus(msg, 'fail');
   }
 
-  function startSpeech(){
+  function beginSpeechSession(session, attempt){
+    if(!speechWanted || session !== speechSession) return;
     const Ctor = getSpeechRecognitionCtor();
     if(!Ctor){
+      speechWanted = false;
+      setSpeakControls(false);
       setSpeakStatus('This browser does not support speech recognition. Type the value manually below.', 'fail');
       return;
     }
-    stopSpeech();
-    speechRec = new Ctor();
-    speechRec.lang = (navigator.language && navigator.language.toLowerCase().indexOf('en') === 0) ? navigator.language : 'en-US';
-    speechRec.interimResults = true;
-    speechRec.continuous = false;
-    speechRec.maxAlternatives = 3;
-    speechListening = true;
-    if(speakStartBtn){
-      speakStartBtn.disabled = true;
-      speakStartBtn.classList.add('is-listening');
-    }
-    if(speakStopBtn) speakStopBtn.disabled = false;
-    setSpeakStatus('Listening… say the payload or warehouse location.', 'loading');
-    trackUsage('mic_start', { scanMode: 'speak', metadata: { mode: 'speak' } });
 
-    speechRec.onresult = function(event){
+    const rec = new Ctor();
+    speechRec = rec;
+    rec.lang = (navigator.language && navigator.language.toLowerCase().indexOf('en') === 0) ? navigator.language : 'en-US';
+    rec.interimResults = true;
+    rec.continuous = false;
+    rec.maxAlternatives = 3;
+
+    rec.onresult = function(event){
+      if(session !== speechSession || speechRec !== rec) return;
       let interim = '';
       let finalAlts = null;
       for(let i = event.resultIndex; i < event.results.length; i++){
@@ -1346,30 +1404,73 @@
       if(interim) setSpeakStatus('Hearing: ' + interim, 'loading');
       if(finalAlts) applySpeechAlternatives(finalAlts);
     };
-    speechRec.onerror = handleSpeechError;
-    speechRec.onend = function(){
+    rec.onerror = function(event){
+      if(session !== speechSession || speechRec !== rec) return;
+      handleSpeechError(event);
+    };
+    rec.onend = function(){
+      if(session !== speechSession) return;
       const stillListening = speechListening;
       speechListening = false;
-      speechRec = null;
-      if(speakStartBtn){
-        speakStartBtn.disabled = false;
-        speakStartBtn.classList.remove('is-listening');
-      }
-      if(speakStopBtn) speakStopBtn.disabled = true;
+      speechWanted = false;
+      if(speechRec === rec) speechRec = null;
+      speechEndedAt = Date.now();
+      setSpeakControls(false);
       const meta = document.getElementById('speakMicMeta');
-      if(meta && meta.textContent === 'Listening' && !(speakStatus && speakStatus.classList.contains('success'))){
-        meta.textContent = speakStatus && speakStatus.classList.contains('fail') ? 'Error' : 'Idle';
+      if(meta){
+        if(speakStatus && speakStatus.classList.contains('success')) meta.textContent = 'Heard';
+        else if(speakStatus && speakStatus.classList.contains('fail')) meta.textContent = 'Error';
+        else meta.textContent = 'Idle';
       }
       if(stillListening && speakStatus && speakStatus.classList.contains('loading')){
         setSpeakStatus('Mic is off. Listening uses the browser speech service; RackTag does not store audio.');
       }
     };
+
     try {
-      speechRec.start();
+      rec.start();
+      speechListening = true;
+      setSpeakControls(true);
+      setSpeakStatus('Listening… say the payload or warehouse location.', 'loading');
+      if(attempt === 0){
+        trackUsage('mic_start', { scanMode: 'speak', metadata: { mode: 'speak' } });
+      }
     } catch(err) {
+      speechRec = null;
+      rec.onresult = null;
+      rec.onerror = null;
+      rec.onend = null;
+      if(attempt + 1 < SPEECH_START_RETRIES && speechWanted && session === speechSession){
+        setSpeakStatus('Starting microphone…', 'loading');
+        speechStartTimer = setTimeout(function(){
+          beginSpeechSession(session, attempt + 1);
+        }, SPEECH_RESTART_MS);
+        return;
+      }
+      speechWanted = false;
+      speechListening = false;
+      setSpeakControls(false);
       setSpeakStatus('Could not start the microphone. Type the value manually below.', 'fail');
-      stopSpeech();
     }
+  }
+
+  function startSpeech(){
+    const Ctor = getSpeechRecognitionCtor();
+    if(!Ctor){
+      setSpeakStatus('This browser does not support speech recognition. Type the value manually below.', 'fail');
+      return;
+    }
+    speechWanted = true;
+    const session = ++speechSession;
+    setSpeakControls(true);
+    setSpeakStatus('Starting microphone…', 'loading');
+    haltSpeechThen(function(){
+      if(!speechWanted || session !== speechSession) return;
+      const wait = Math.max(0, SPEECH_RESTART_MS - (Date.now() - speechEndedAt));
+      speechStartTimer = setTimeout(function(){
+        beginSpeechSession(session, 0);
+      }, wait);
+    });
   }
 
   if(speakStartBtn) speakStartBtn.addEventListener('click', startSpeech);
