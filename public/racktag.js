@@ -111,6 +111,7 @@
   let activeTab = 'qr';
   let actionAttempted = false;
   let lastIssue = 'waiting';
+  let qrLabelKind = 'Custom';
 
   const ANALYTICS_OPT_KEY = 'racktag_analytics_opt_in';
   const ANALYTICS_SESSION_KEY = 'racktag_analytics_session';
@@ -385,6 +386,300 @@
     lastIssue = hardInvalid || actionAttempted ? 'invalid' : 'waiting';
   }
 
+  const DIGIT_WORDS = { zero:0, oh:0, o:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9 };
+  const TEEN_WORDS = { ten:10, eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19 };
+  const TEN_WORDS = { twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90 };
+  const LETTER_WORDS = {
+    a:'A', ay:'A', alpha:'A',
+    b:'B', be:'B', bee:'B', bravo:'B',
+    c:'C', see:'C', sea:'C', charlie:'C',
+    d:'D', dee:'D', delta:'D',
+    e:'E', ee:'E', echo:'E',
+    f:'F', ef:'F', eff:'F', foxtrot:'F',
+    g:'G', gee:'G', golf:'G',
+    h:'H', aitch:'H', haitch:'H', hotel:'H',
+    i:'I', eye:'I', india:'I',
+    j:'J', jay:'J', juliet:'J',
+    k:'K', kay:'K', kilo:'K',
+    l:'L', el:'L', ell:'L', lima:'L',
+    m:'M', em:'M', mike:'M',
+    n:'N', en:'N', november:'N'
+  };
+  const INTENT_FILLER = {
+    please:1, the:1, for:1, of:1, to:1, and:1, level:1, tier:1, aisle:1, slot:1,
+    number:1, id:1, position:1, location:1, code:1, qr:1, generate:1, make:1
+  };
+
+  function isNumberWord(word){
+    return DIGIT_WORDS[word] != null || TEEN_WORDS[word] != null || TEN_WORDS[word] != null || word === 'hundred' || word === 'thousand';
+  }
+
+  function parsePlaceValue(words, start){
+    let total = 0;
+    let current = 0;
+    let consumed = 0;
+    let saw = false;
+    for(let i = start; i < words.length; i++){
+      const w = words[i];
+      if(w === 'and' && saw){
+        consumed++;
+        continue;
+      }
+      if(/^\d+$/.test(w)){
+        if(saw) break;
+        return { value: parseInt(w, 10), consumed: 1, text: String(parseInt(w, 10)) };
+      }
+      if(DIGIT_WORDS[w] != null){
+        if(current >= 10 && current < 20) break;
+        if(current >= 20 && current % 10 !== 0) break;
+        if(current >= 100 && current % 100 !== 0) break;
+        if(current >= 20 && current % 10 === 0) current += DIGIT_WORDS[w];
+        else if(current === 0 || current % 100 === 0) current += DIGIT_WORDS[w];
+        else break;
+      } else if(TEEN_WORDS[w] != null){
+        if(current !== 0 && current % 100 !== 0) break;
+        current += TEEN_WORDS[w];
+      } else if(TEN_WORDS[w] != null){
+        if(current !== 0 && current % 100 !== 0) break;
+        current += TEN_WORDS[w];
+      } else if(w === 'hundred'){
+        current = (current || 1) * 100;
+      } else if(w === 'thousand'){
+        total += (current || 1) * 1000;
+        current = 0;
+      } else {
+        break;
+      }
+      saw = true;
+      consumed++;
+    }
+    if(!saw) return null;
+    const value = total + current;
+    return { value: value, consumed: consumed, text: String(value) };
+  }
+
+  function consumeNumber(words, start){
+    if(/^\d+$/.test(words[start])){
+      return { text: String(parseInt(words[start], 10)), consumed: 1 };
+    }
+    if(!isNumberWord(words[start])) return null;
+
+    let end = start;
+    let sawScale = false;
+    let onlyDigits = true;
+    while(end < words.length && (isNumberWord(words[end]) || (words[end] === 'and' && end > start))){
+      if(words[end] === 'hundred' || words[end] === 'thousand') sawScale = true;
+      if(words[end] !== 'and' && DIGIT_WORDS[words[end]] == null) onlyDigits = false;
+      end++;
+    }
+    const span = words.slice(start, end).filter(function(w){ return w !== 'and'; });
+
+    if(!sawScale && onlyDigits && span.length >= 2){
+      return { text: span.map(function(w){ return String(DIGIT_WORDS[w]); }).join(''), consumed: end - start };
+    }
+
+    if(sawScale){
+      const parsed = parsePlaceValue(words, start);
+      if(parsed) return { text: parsed.text, consumed: parsed.consumed };
+    }
+
+    const chunks = [];
+    let i = start;
+    while(i < end){
+      if(words[i] === 'and'){ i++; continue; }
+      const parsed = parsePlaceValue(words, i);
+      if(!parsed) break;
+      chunks.push(parsed.text);
+      i += parsed.consumed;
+    }
+    if(!chunks.length) return null;
+    if(chunks.length === 1) return { text: chunks[0], consumed: i - start };
+    const joined = chunks.join('');
+    if(joined.length >= 3 && joined.length <= 4){
+      return { text: joined, consumed: i - start };
+    }
+    const first = parsePlaceValue(words, start);
+    return { text: chunks[0], consumed: first ? first.consumed : 1 };
+  }
+
+  function normalizeIntentTokens(raw){
+    const words = String(raw).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const out = [];
+    for(let i = 0; i < words.length; ){
+      const num = consumeNumber(words, i);
+      if(num){
+        out.push(num.text);
+        i += num.consumed;
+        continue;
+      }
+      const word = words[i];
+      if(LETTER_WORDS[word] && word.length > 1){
+        out.push(LETTER_WORDS[word].toLowerCase());
+      } else if(!INTENT_FILLER[word]){
+        out.push(word);
+      }
+      i++;
+    }
+    return out;
+  }
+
+  function inBounds(n, bounds){
+    return Number.isInteger(n) && n >= bounds.min && n <= bounds.max;
+  }
+
+  function matchPatternValues(pattern, text){
+    const keys = [];
+    const source = String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{(\w+)\\\}/g, function(_, key){
+      keys.push(key);
+      return '([A-Za-z0-9]+)';
+    });
+    const match = String(text).match(new RegExp('^' + source + '$', 'i'));
+    if(!match) return null;
+    const values = {};
+    keys.forEach(function(key, idx){ values[key] = match[idx + 1]; });
+    return values;
+  }
+
+  function matchExistingTemplateCode(text, templates){
+    const binValues = matchPatternValues(templates.bin.pattern, text);
+    if(binValues){
+      const xxx = parseInt(binValues.xxx || binValues.aisle, 10);
+      const y = String(binValues.y || binValues.level || '').toUpperCase();
+      const zzzz = parseInt(binValues.zzzz || binValues.bin, 10);
+      const v = templates.bin.validation;
+      if(/^[A-N]$/.test(y) && inBounds(xxx, v.xxx) && inBounds(zzzz, v.zzzz)){
+        return {
+          kind: 'Bin',
+          code: applyPattern(templates.bin.pattern, { xxx: xxx, y: y, zzzz: zzzz, aisle: xxx, level: y, bin: zzzz }),
+          xxx: xxx, y: y, zzzz: zzzz
+        };
+      }
+    }
+    const cartBinValues = matchPatternValues(templates.cartbin.pattern, text);
+    if(cartBinValues){
+      const xxx = parseInt(cartBinValues.xxx || cartBinValues.cart, 10);
+      const y = String(cartBinValues.y || cartBinValues.level || '').toUpperCase();
+      const z = parseInt(cartBinValues.z || cartBinValues.slot, 10);
+      if(inBounds(xxx, templates.cartbin.validation.xxx) && /^[A-E]$/.test(y) && z >= 1 && z <= 12){
+        const cart = String(xxx);
+        const slot = String(z);
+        return {
+          kind: 'Cart bin',
+          code: applyPattern(templates.cartbin.pattern, { xxx: cart, y: y, z: slot, cart: cart, level: y, slot: slot }),
+          xxx: xxx, y: y, z: z
+        };
+      }
+    }
+    const cartValues = matchPatternValues(templates.cart.pattern, text);
+    if(cartValues){
+      const xxx = parseInt(cartValues.xxx || cartValues.cart, 10);
+      if(inBounds(xxx, templates.cart.validation.xxx)){
+        const cart = String(xxx);
+        return { kind: 'Cart', code: applyPattern(templates.cart.pattern, { xxx: cart, cart: cart }), xxx: xxx };
+      }
+    }
+    return null;
+  }
+
+  function interpretCustomPayload(raw){
+    const text = String(raw || '').trim();
+    if(!text || /https?:\/\//i.test(text) || /^www\./i.test(text)) return null;
+    const templates = getTemplates();
+    const existing = matchExistingTemplateCode(text, templates);
+    if(existing) return existing;
+    const tokens = normalizeIntentTokens(text);
+    if(!tokens.length) return null;
+    const joined = tokens.join(' ');
+    const hasCart = tokens.indexOf('cart') !== -1 || tokens.indexOf('cartbin') !== -1;
+    const hasBinWord = tokens.indexOf('bin') !== -1 || tokens.indexOf('been') !== -1 || tokens.indexOf('ben') !== -1;
+
+    const cartBinMatch = joined.match(/(?:^|\s)(?:cart(?:\s+bin)?|cartbin)\s+(\d{1,3})\s+([a-e])\s+(\d{1,2})(?:\s|$)/);
+    if(cartBinMatch){
+      const xxx = parseInt(cartBinMatch[1], 10);
+      const y = cartBinMatch[2].toUpperCase();
+      const z = parseInt(cartBinMatch[3], 10);
+      const v = templates.cartbin.validation.xxx;
+      if(!inBounds(xxx, v)) return { error: 'Cart must be between ' + v.min + ' and ' + v.max + '.' };
+      if(z < 1 || z > 12) return { error: 'Cart bin slot must be between 1 and 12.' };
+      const cart = String(xxx);
+      const slot = String(z);
+      return {
+        kind: 'Cart bin',
+        code: applyPattern(templates.cartbin.pattern, { xxx: cart, y: y, z: slot, cart: cart, level: y, slot: slot }),
+        xxx: xxx, y: y, z: z
+      };
+    }
+
+    if(!hasCart){
+      const binMatch = joined.match(/(?:^|\s)(?:bin|been|ben)?\s*(\d{1,3})\s+([a-n])\s+(?:(?:bin|been|ben)\s+)?(\d{3,4})(?:\s|$)/);
+      if(binMatch){
+        const xxx = parseInt(binMatch[1], 10);
+        const y = binMatch[2].toUpperCase();
+        const zzzz = parseInt(binMatch[3], 10);
+        const v = templates.bin.validation;
+        const shaped = String(binMatch[1]).length === 3 && String(binMatch[3]).length === 4;
+        if(hasBinWord || (shaped && inBounds(xxx, v.xxx) && inBounds(zzzz, v.zzzz))){
+          if(!inBounds(xxx, v.xxx)) return { error: 'Aisle must be between ' + v.xxx.min + ' and ' + v.xxx.max + '.' };
+          if(!inBounds(zzzz, v.zzzz)) return { error: 'Bin must be between ' + v.zzzz.min + ' and ' + v.zzzz.max + '.' };
+          return {
+            kind: 'Bin',
+            code: applyPattern(templates.bin.pattern, { xxx: xxx, y: y, zzzz: zzzz, aisle: xxx, level: y, bin: zzzz }),
+            xxx: xxx, y: y, zzzz: zzzz
+          };
+        }
+      }
+    }
+
+    const cartMatch = joined.match(/(?:^|\s)cart\s+(\d{1,3})(?:\s|$)/);
+    if(cartMatch && !hasBinWord){
+      const xxx = parseInt(cartMatch[1], 10);
+      const v = templates.cart.validation.xxx;
+      if(!inBounds(xxx, v)) return { error: 'Cart must be between ' + v.min + ' and ' + v.max + '.' };
+      const cart = String(xxx);
+      return { kind: 'Cart', code: applyPattern(templates.cart.pattern, { xxx: cart, cart: cart }), xxx: xxx };
+    }
+
+    return null;
+  }
+
+  function setQrTemplateNote(text, isError){
+    const note = document.getElementById('qrTemplateNote');
+    if(!note) return;
+    if(!text){
+      note.hidden = true;
+      note.textContent = '';
+      note.classList.remove('is-error');
+      return;
+    }
+    note.hidden = false;
+    note.textContent = text;
+    note.classList.toggle('is-error', !!isError);
+  }
+
+  function applyIntentToForms(intent){
+    if(!intent || intent.error) return;
+    if(intent.kind === 'Bin'){
+      const aisle = document.getElementById('bin-xxx');
+      const bin = document.getElementById('bin-zzzz');
+      if(aisle) aisle.value = String(intent.xxx);
+      if(bin) bin.value = String(intent.zzzz);
+      selectGroupValue('bin-y', intent.y);
+    } else if(intent.kind === 'Cart'){
+      const cart = document.getElementById('cart-xxx');
+      if(cart) cart.value = String(intent.xxx);
+    } else if(intent.kind === 'Cart bin'){
+      const cart = document.getElementById('cartbin-xxx');
+      if(cart) cart.value = String(intent.xxx);
+      selectGroupValue('cartbin-y', intent.y);
+      selectGroupValue('cartbin-z', String(intent.z));
+    }
+  }
+
+  function currentLabelKind(){
+    if(activeTab === 'qr') return qrLabelKind || 'Custom';
+    return typeLabels[activeTab] || '';
+  }
+
   function computeCode(forTab){
     const tab = forTab || activeTab;
     const touchErrors = !forTab || forTab === activeTab;
@@ -472,12 +767,45 @@
       const raw = document.getElementById('qr-text').value;
       const val = raw.trim();
       const ok = val.length > 0;
-      if(touchErrors) setError('qr-text-field', !ok && (actionAttempted || raw.length > 0));
+      const errEl = document.querySelector('#qr-text-field .err-msg');
       if(!ok){
+        qrLabelKind = 'Custom';
+        if(touchErrors){
+          setQrTemplateNote('');
+          if(errEl) errEl.textContent = 'Enter some text to encode.';
+          setError('qr-text-field', actionAttempted || raw.length > 0);
+        }
         markInvalid(touchErrors, raw.length > 0, raw.trim() === '');
         return null;
       }
+      const intent = interpretCustomPayload(val);
+      if(intent && intent.error){
+        qrLabelKind = 'Custom';
+        if(touchErrors){
+          setQrTemplateNote(intent.error, true);
+          if(errEl) errEl.textContent = intent.error;
+          setError('qr-text-field', true);
+        }
+        markInvalid(touchErrors, true, false);
+        return null;
+      }
+      if(intent && intent.code){
+        qrLabelKind = intent.kind;
+        if(touchErrors){
+          applyIntentToForms(intent);
+          setQrTemplateNote(intent.kind + ' template · ' + intent.code);
+          if(errEl) errEl.textContent = 'Enter some text to encode.';
+          setError('qr-text-field', false);
+          lastIssue = 'ready';
+          actionAttempted = false;
+        }
+        return intent.code;
+      }
+      qrLabelKind = 'Custom';
       if(touchErrors){
+        setQrTemplateNote('');
+        if(errEl) errEl.textContent = 'Enter some text to encode.';
+        setError('qr-text-field', false);
         lastIssue = 'ready';
         actionAttempted = false;
       }
@@ -537,7 +865,7 @@
     statusLine.classList.toggle('warn', kind === 'warn');
     const kicker = document.getElementById('liveCodeKicker');
     const live = document.getElementById('liveCodeValue');
-    if(kicker) kicker.textContent = typeLabels[activeTab] || '';
+    if(kicker) kicker.textContent = currentLabelKind();
     if(live){
       live.textContent = kind === 'ok' ? tagCode.textContent : text;
       live.classList.toggle('is-ready', kind === 'ok');
@@ -557,6 +885,13 @@
       else paintStatus('Enter a value to build a label', 'idle');
     }
     updateEncoderChrome(code);
+    if(activeTab === 'qr'){
+      const typeLabel = document.getElementById('typeLabel');
+      const tagEyebrow = document.getElementById('tagEyebrow');
+      const label = currentLabelKind();
+      if(typeLabel) typeLabel.textContent = label;
+      if(tagEyebrow) tagEyebrow.textContent = label;
+    }
     renderBinSyntax();
     renderCartSyntax();
     renderCartBinSyntax();
@@ -1159,7 +1494,7 @@
       ctx.fillStyle = '#B8410E';
       ctx.font = '600 16px Oswald, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(typeLabels[activeTab].toUpperCase(), out.width/2, 55);
+      ctx.fillText(currentLabelKind().toUpperCase(), out.width/2, 55);
 
       if(qrCanvas){
         ctx.drawImage(qrCanvas, (out.width-260)/2, 75, 260, 260);
@@ -1724,7 +2059,14 @@
     const spoken = (voiceFinalText || voiceLiveText).replace(/\s+/g, ' ').trim().slice(0, 256);
     if(spoken){
       setPayload(spoken);
-      setVoiceStatus('QR generated from your recording.');
+      const intent = interpretCustomPayload(spoken);
+      if(intent && intent.code){
+        setVoiceStatus(intent.kind + ' QR generated from your recording.');
+      } else if(intent && intent.error){
+        setVoiceStatus(intent.error, true);
+      } else {
+        setVoiceStatus('QR generated from your recording.');
+      }
       return;
     }
 
