@@ -334,6 +334,9 @@
     if(activeTab === 'scan' && tabKey !== 'scan'){
       try { stopCamera(); } catch(_) {}
     }
+    if(activeTab === 'qr' && tabKey !== 'qr'){
+      try { cancelVoiceRecord(); } catch(_) {}
+    }
 
     actionAttempted = false;
     document.querySelectorAll('.tab, .app-nav-item').forEach(x=>{
@@ -1172,17 +1175,48 @@
   }
 
   function wrapText(ctx, text, x, y, maxWidth, lineHeight){
-    const words = text.split('-');
-    let line = '';
+    const words = String(text).trim().split(/\s+/).filter(Boolean);
     const lines = [];
-    words.forEach((w,i)=>{
-      const test = line ? line + '-' + w : w;
-      if(ctx.measureText(test).width > maxWidth && line){
-        lines.push(line);
-        line = w;
-      } else {
-        line = test;
+    let line = '';
+
+    function fits(candidate){
+      return ctx.measureText(candidate).width <= maxWidth;
+    }
+
+    function pushToken(token){
+      const next = line ? line + (line.endsWith('-') ? '' : ' ') + token : token;
+      if(!line || fits(next)){
+        line = next;
+        return;
       }
+      lines.push(line);
+      line = token;
+    }
+
+    words.forEach((word)=>{
+      if(fits(word) || word.indexOf('-') === -1){
+        if(!fits(word) && word.length > 1){
+          if(line){ lines.push(line); line = ''; }
+          let chunk = '';
+          word.split('').forEach((ch)=>{
+            const test = chunk + ch;
+            if(chunk && !fits(test)){
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk = test;
+            }
+          });
+          line = chunk;
+          return;
+        }
+        pushToken(word);
+        return;
+      }
+      const parts = word.split('-');
+      parts.forEach((part, i)=>{
+        pushToken(i < parts.length - 1 ? part + '-' : part);
+      });
     });
     if(line) lines.push(line);
     const startY = y - ((lines.length-1)*lineHeight)/2;
@@ -1313,8 +1347,453 @@
 
   const clearPayloadBtn = document.getElementById('clearPayloadBtn');
   if(clearPayloadBtn){
-    clearPayloadBtn.addEventListener('click', ()=> setPayload(''));
+    clearPayloadBtn.addEventListener('click', ()=>{
+      setPayload('');
+      clearVoiceClip();
+    });
   }
+
+  const VOICE_MIN_MS = 400;
+  const VOICE_MAX_MS = 20000;
+  const VOICE_BAR_COUNT = 16;
+  let voiceHolding = false;
+  let voiceStarting = false;
+  let voiceFinishing = false;
+  let voiceStartedAt = 0;
+  let voiceStream = null;
+  let voiceRecorder = null;
+  let voiceChunks = [];
+  let voiceTimer = null;
+  let voiceMaxTimer = null;
+  let voiceRaf = 0;
+  let voiceAudioCtx = null;
+  let voiceAnalyser = null;
+  let voiceSpeech = null;
+  let voiceFinalText = '';
+  let voiceLiveText = '';
+  let voiceClipUrl = '';
+  let voiceMimeType = '';
+
+  function voiceEls(){
+    return {
+      composer: document.getElementById('payloadComposer'),
+      wrap: document.getElementById('payloadWrap'),
+      mic: document.getElementById('voiceMicBtn'),
+      hud: document.getElementById('voiceHud'),
+      time: document.getElementById('voiceHudTime'),
+      bars: document.getElementById('voiceHudBars'),
+      copy: document.getElementById('voiceHudCopy'),
+      status: document.getElementById('voiceStatus'),
+      clip: document.getElementById('voiceClip'),
+      clipPlay: document.getElementById('voiceClipPlay'),
+      clipMeta: document.getElementById('voiceClipMeta'),
+      clipAudio: document.getElementById('voiceClipAudio')
+    };
+  }
+
+  function setVoiceStatus(text, isError){
+    const status = document.getElementById('voiceStatus');
+    if(!status) return;
+    if(!text){
+      status.hidden = true;
+      status.textContent = '';
+      status.classList.remove('is-error');
+      return;
+    }
+    status.hidden = false;
+    status.textContent = text;
+    status.classList.toggle('is-error', !!isError);
+  }
+
+  function formatVoiceTime(ms){
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = String(total % 60).padStart(2, '0');
+    return m + ':' + s;
+  }
+
+  function pickVoiceMimeType(){
+    if(!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/ogg'];
+    for(let i=0;i<types.length;i++){
+      if(MediaRecorder.isTypeSupported(types[i])) return types[i];
+    }
+    return '';
+  }
+
+  function ensureVoiceBars(){
+    const bars = document.getElementById('voiceHudBars');
+    if(!bars || bars.childElementCount) return;
+    for(let i=0;i<VOICE_BAR_COUNT;i++){
+      bars.appendChild(document.createElement('i'));
+    }
+  }
+
+  function paintVoiceBars(level){
+    const bars = document.getElementById('voiceHudBars');
+    if(!bars) return;
+    const nodes = bars.children;
+    const amp = Math.max(0.12, Math.min(1, level));
+    for(let i=0;i<nodes.length;i++){
+      const wave = 0.35 + 0.65 * Math.abs(Math.sin((Date.now() / 90) + i * 0.55));
+      const h = 5 + Math.round(16 * amp * wave);
+      nodes[i].style.height = h + 'px';
+    }
+  }
+
+  function stopVoiceMeter(){
+    if(voiceRaf){
+      cancelAnimationFrame(voiceRaf);
+      voiceRaf = 0;
+    }
+    if(voiceAudioCtx){
+      try { voiceAudioCtx.close(); } catch(_) {}
+      voiceAudioCtx = null;
+    }
+    voiceAnalyser = null;
+  }
+
+  function startVoiceMeter(stream){
+    stopVoiceMeter();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if(!Ctx) return;
+    try{
+      voiceAudioCtx = new Ctx();
+      const source = voiceAudioCtx.createMediaStreamSource(stream);
+      voiceAnalyser = voiceAudioCtx.createAnalyser();
+      voiceAnalyser.fftSize = 64;
+      source.connect(voiceAnalyser);
+      const data = new Uint8Array(voiceAnalyser.frequencyBinCount);
+      const tick = function(){
+        if(!voiceAnalyser) return;
+        voiceAnalyser.getByteFrequencyData(data);
+        let sum = 0;
+        for(let i=0;i<data.length;i++) sum += data[i];
+        paintVoiceBars(sum / (data.length * 180));
+        voiceRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    }catch(_){}
+  }
+
+  function stopVoiceTracks(){
+    if(voiceStream){
+      voiceStream.getTracks().forEach(function(track){ track.stop(); });
+      voiceStream = null;
+    }
+  }
+
+  function stopVoiceSpeech(){
+    if(!voiceSpeech) return;
+    const rec = voiceSpeech;
+    voiceSpeech = null;
+    try { rec.onend = null; rec.stop(); } catch(_) {}
+  }
+
+  function startVoiceSpeech(){
+    const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!Ctor) return;
+    try{
+      const rec = new Ctor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = navigator.language || 'en-US';
+      rec.onresult = function(event){
+        let interim = '';
+        for(let i=event.resultIndex;i<event.results.length;i++){
+          const piece = (event.results[i][0] && event.results[i][0].transcript) || '';
+          if(event.results[i].isFinal){
+            voiceFinalText = (voiceFinalText + ' ' + piece).replace(/\s+/g, ' ').trim();
+          } else {
+            interim += piece;
+          }
+        }
+        voiceLiveText = (voiceFinalText + ' ' + interim).replace(/\s+/g, ' ').trim();
+        const copy = document.getElementById('voiceHudCopy');
+        if(copy) copy.textContent = voiceLiveText || 'Release to generate QR';
+      };
+      rec.onerror = function(){};
+      rec.onend = function(){
+        if(voiceHolding && voiceSpeech === rec){
+          try { rec.start(); } catch(_) {}
+        }
+      };
+      rec.start();
+      voiceSpeech = rec;
+    }catch(_){
+      voiceSpeech = null;
+    }
+  }
+
+  function waitForSpeechEnd(){
+    return new Promise(function(resolve){
+      const rec = voiceSpeech;
+      if(!rec){
+        resolve();
+        return;
+      }
+      let done = false;
+      const finish = function(){
+        if(done) return;
+        done = true;
+        resolve();
+      };
+      rec.onend = finish;
+      try { rec.stop(); } catch(_) { finish(); }
+      setTimeout(finish, 900);
+    }).then(function(){
+      voiceSpeech = null;
+    });
+  }
+
+  function setVoiceUi(recording){
+    const els = voiceEls();
+    if(els.composer) els.composer.classList.toggle('is-recording', recording);
+    if(els.mic){
+      els.mic.classList.toggle('is-recording', recording);
+      els.mic.setAttribute('aria-pressed', recording ? 'true' : 'false');
+    }
+    if(els.hud) els.hud.hidden = !recording;
+    if(els.wrap) els.wrap.hidden = recording;
+    if(els.clip && recording) els.clip.hidden = true;
+    if(els.clip && !recording && voiceClipUrl) els.clip.hidden = false;
+    if(recording){
+      ensureVoiceBars();
+      if(els.time) els.time.textContent = '0:00';
+      if(els.copy) els.copy.textContent = 'Release to generate QR';
+    }
+  }
+
+  function clearVoiceClip(){
+    const els = voiceEls();
+    if(els.clipAudio){
+      try { els.clipAudio.pause(); } catch(_) {}
+      els.clipAudio.removeAttribute('src');
+      els.clipAudio.load();
+    }
+    if(voiceClipUrl){
+      URL.revokeObjectURL(voiceClipUrl);
+      voiceClipUrl = '';
+    }
+    if(els.clip) els.clip.hidden = true;
+    const playIcon = els.clipPlay && els.clipPlay.querySelector('.voice-clip-play-icon');
+    const pauseIcon = els.clipPlay && els.clipPlay.querySelector('.voice-clip-pause-icon');
+    if(playIcon) playIcon.hidden = false;
+    if(pauseIcon) pauseIcon.hidden = true;
+  }
+
+  function showVoiceClip(blob, durationMs){
+    const els = voiceEls();
+    if(!els.clip || !els.clipAudio || !blob) return;
+    clearVoiceClip();
+    voiceClipUrl = URL.createObjectURL(blob);
+    els.clipAudio.src = voiceClipUrl;
+    if(els.clipMeta) els.clipMeta.textContent = 'Voice note · ' + formatVoiceTime(durationMs);
+    els.clip.hidden = false;
+  }
+
+  function resetVoiceSession(){
+    voiceHolding = false;
+    voiceStarting = false;
+    voiceFinishing = false;
+    if(voiceTimer){ clearInterval(voiceTimer); voiceTimer = null; }
+    if(voiceMaxTimer){ clearTimeout(voiceMaxTimer); voiceMaxTimer = null; }
+    stopVoiceMeter();
+    stopVoiceSpeech();
+    if(voiceRecorder && voiceRecorder.state !== 'inactive'){
+      try { voiceRecorder.stop(); } catch(_) {}
+    }
+    voiceRecorder = null;
+    voiceChunks = [];
+    stopVoiceTracks();
+    setVoiceUi(false);
+  }
+
+  function cancelVoiceRecord(){
+    if(!voiceHolding && !voiceStarting && !voiceRecorder) return;
+    resetVoiceSession();
+    setVoiceStatus('');
+  }
+
+  async function startVoiceRecord(){
+    if(voiceHolding || voiceStarting || voiceFinishing) return;
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+      setVoiceStatus('This browser cannot record audio. Type the payload instead.', true);
+      return;
+    }
+    voiceHolding = true;
+    voiceStarting = true;
+    voiceFinalText = '';
+    voiceLiveText = '';
+    setVoiceStatus('');
+    setVoiceUi(true);
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true }
+      });
+      if(!voiceHolding){
+        stream.getTracks().forEach(function(track){ track.stop(); });
+        voiceStarting = false;
+        setVoiceUi(false);
+        setVoiceStatus('Hold the mic to record.', false);
+        return;
+      }
+      voiceStream = stream;
+      voiceMimeType = pickVoiceMimeType();
+      voiceChunks = [];
+      voiceRecorder = voiceMimeType ? new MediaRecorder(stream, { mimeType: voiceMimeType }) : new MediaRecorder(stream);
+      voiceRecorder.ondataavailable = function(event){
+        if(event.data && event.data.size) voiceChunks.push(event.data);
+      };
+      voiceRecorder.start();
+      voiceStartedAt = Date.now();
+      startVoiceMeter(stream);
+      startVoiceSpeech();
+      voiceTimer = setInterval(function(){
+        const timeEl = document.getElementById('voiceHudTime');
+        if(timeEl) timeEl.textContent = formatVoiceTime(Date.now() - voiceStartedAt);
+      }, 200);
+      voiceMaxTimer = setTimeout(function(){
+        finishVoiceRecord();
+      }, VOICE_MAX_MS);
+      voiceStarting = false;
+    }catch(err){
+      resetVoiceSession();
+      const name = err && err.name;
+      if(name === 'NotAllowedError' || name === 'SecurityError'){
+        setVoiceStatus('Microphone permission was blocked. Allow the mic, then hold to record.', true);
+      } else if(name === 'NotFoundError'){
+        setVoiceStatus('No microphone was found on this device.', true);
+      } else {
+        setVoiceStatus('Could not start recording. Type the payload instead.', true);
+      }
+    }
+  }
+
+  function collectRecorderBlob(){
+    return new Promise(function(resolve){
+      const recorder = voiceRecorder;
+      if(!recorder || recorder.state === 'inactive'){
+        resolve(voiceChunks.length ? new Blob(voiceChunks, { type: voiceMimeType || 'audio/webm' }) : null);
+        return;
+      }
+      recorder.onstop = function(){
+        resolve(voiceChunks.length ? new Blob(voiceChunks, { type: recorder.mimeType || voiceMimeType || 'audio/webm' }) : null);
+      };
+      try { recorder.stop(); } catch(_) {
+        resolve(voiceChunks.length ? new Blob(voiceChunks, { type: voiceMimeType || 'audio/webm' }) : null);
+      }
+    });
+  }
+
+  async function finishVoiceRecord(){
+    if(voiceFinishing) return;
+    if(!voiceHolding && !voiceStarting) return;
+    const started = voiceStartedAt;
+    const wasStarting = voiceStarting && !voiceRecorder;
+    voiceHolding = false;
+    if(wasStarting){
+      setVoiceUi(false);
+      return;
+    }
+    if(!voiceRecorder){
+      resetVoiceSession();
+      return;
+    }
+    voiceFinishing = true;
+    if(voiceTimer){ clearInterval(voiceTimer); voiceTimer = null; }
+    if(voiceMaxTimer){ clearTimeout(voiceMaxTimer); voiceMaxTimer = null; }
+    const durationMs = Date.now() - started;
+    stopVoiceMeter();
+    const speechWait = waitForSpeechEnd();
+    const blob = await collectRecorderBlob();
+    await speechWait;
+    stopVoiceTracks();
+    voiceRecorder = null;
+    voiceChunks = [];
+    setVoiceUi(false);
+    voiceFinishing = false;
+
+    if(durationMs < VOICE_MIN_MS){
+      setVoiceStatus('Hold the mic to record.', false);
+      return;
+    }
+
+    if(blob) showVoiceClip(blob, durationMs);
+
+    const spoken = (voiceFinalText || voiceLiveText).replace(/\s+/g, ' ').trim().slice(0, 256);
+    if(spoken){
+      setPayload(spoken);
+      setVoiceStatus('QR generated from your recording.');
+      return;
+    }
+
+    if(!(window.SpeechRecognition || window.webkitSpeechRecognition)){
+      setVoiceStatus('Recording saved, but this browser cannot turn speech into text. Type the payload to generate the QR.', true);
+      return;
+    }
+    setVoiceStatus('Could not hear any words. Hold the mic and speak, then release.', true);
+  }
+
+  (function bindVoiceQr(){
+    const mic = document.getElementById('voiceMicBtn');
+    if(!mic) return;
+    ensureVoiceBars();
+
+    mic.addEventListener('pointerdown', function(event){
+      if(event.button != null && event.button !== 0) return;
+      event.preventDefault();
+      try { mic.setPointerCapture(event.pointerId); } catch(_) {}
+      startVoiceRecord();
+    });
+    mic.addEventListener('pointerup', function(event){
+      event.preventDefault();
+      finishVoiceRecord();
+    });
+    mic.addEventListener('pointercancel', function(){
+      finishVoiceRecord();
+    });
+    mic.addEventListener('contextmenu', function(event){
+      event.preventDefault();
+    });
+    mic.addEventListener('keydown', function(event){
+      if(event.key !== ' ' && event.key !== 'Enter') return;
+      if(event.repeat) return;
+      event.preventDefault();
+      startVoiceRecord();
+    });
+    mic.addEventListener('keyup', function(event){
+      if(event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault();
+      finishVoiceRecord();
+    });
+
+    const clipPlay = document.getElementById('voiceClipPlay');
+    const clipAudio = document.getElementById('voiceClipAudio');
+    if(clipPlay && clipAudio){
+      const playIcon = clipPlay.querySelector('.voice-clip-play-icon');
+      const pauseIcon = clipPlay.querySelector('.voice-clip-pause-icon');
+      clipPlay.addEventListener('click', function(){
+        if(clipAudio.paused){
+          clipAudio.play().catch(function(){});
+        } else {
+          clipAudio.pause();
+        }
+      });
+      clipAudio.addEventListener('play', function(){
+        if(playIcon) playIcon.hidden = true;
+        if(pauseIcon) pauseIcon.hidden = false;
+      });
+      clipAudio.addEventListener('pause', function(){
+        if(playIcon) playIcon.hidden = false;
+        if(pauseIcon) pauseIcon.hidden = true;
+      });
+      clipAudio.addEventListener('ended', function(){
+        if(playIcon) playIcon.hidden = false;
+        if(pauseIcon) pauseIcon.hidden = true;
+      });
+    }
+  })();
 
   function selectGroupValue(id, value){
     const group = document.getElementById(id);
@@ -1330,6 +1809,8 @@
     clearDraftBtn.addEventListener('click', ()=>{
       if(activeTab === 'qr'){
         setPayload('');
+        clearVoiceClip();
+        setVoiceStatus('');
         return;
       }
       if(activeTab === 'bin'){
