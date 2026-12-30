@@ -20,13 +20,14 @@
     });
   }
 
+  const CART_MAP_LEVELS = ['A', 'B', 'C', 'D', 'E'];
+  const CART_MAP_SLOTS = slots;
+
   buildButtonGroup('bin-y', letters);
-  buildButtonGroup('cartbin-y', letters);
+  buildButtonGroup('cartbin-y', CART_MAP_LEVELS);
   buildButtonGroup('cartbin-z', slots);
 
   // Every cart uses the same physical bins: A-1…A-12 through E-1…E-12 (5×12)
-  const CART_MAP_LEVELS = ['A', 'B', 'C', 'D', 'E'];
-  const CART_MAP_SLOTS = slots;
 
   function cartMapBins(){
     const bins = [];
@@ -59,13 +60,48 @@
     });
   }
 
+  function isMobileCartBinUi(){
+    return window.matchMedia && window.matchMedia('(max-width:960px)').matches;
+  }
+
   function paintCartMap(id, level, slot){
     const root = document.getElementById(id);
     if(!root) return;
+    const mobile = isMobileCartBinUi();
     root.querySelectorAll('.cart-bin').forEach(function(btn){
+      const onLevel = !mobile || btn.dataset.level === level;
       const on = btn.dataset.level === level && btn.dataset.slot === slot;
+      btn.hidden = !onLevel;
       btn.classList.toggle('selected', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function paintCartLevelTabs(level){
+    const root = document.getElementById('cartbin-level-tabs');
+    if(!root) return;
+    root.querySelectorAll('.opt').forEach(function(btn){
+      const on = btn.dataset.level === level;
+      btn.classList.toggle('selected', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+  }
+
+  function buildCartLevelTabs(){
+    const root = document.getElementById('cartbin-level-tabs');
+    if(!root) return;
+    CART_MAP_LEVELS.forEach(function(level){
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'opt';
+      btn.dataset.level = level;
+      btn.textContent = level;
+      btn.setAttribute('aria-pressed', 'false');
+      btn.addEventListener('click', function(){
+        selectGroupValue('cartbin-y', level);
+        refresh();
+      });
+      root.appendChild(btn);
     });
   }
 
@@ -96,6 +132,7 @@
       }
     }
     paintCartMap('cartbin-map', level, slot);
+    paintCartLevelTabs(level);
 
     const mapLabel = document.getElementById('cartbinMapLabel');
     if(mapLabel) mapLabel.textContent = level + '-' + slot;
@@ -106,6 +143,12 @@
     selectGroupValue('cartbin-z', bin.slot);
     refresh();
   });
+  buildCartLevelTabs();
+  if(window.matchMedia){
+    window.matchMedia('(max-width:960px)').addEventListener('change', function(){
+      try { refresh(); } catch(err) { console.error('RackTag refresh failed', err); }
+    });
+  }
 
   const tabs = document.querySelectorAll('.tab, .app-nav-item');
   const panels = { bin:'panel-bin', cart:'panel-cart', cartbin:'panel-cartbin', scan:'panel-scan', qr:'panel-qr' };
@@ -251,6 +294,8 @@
     setText('cartbinRange', rangeLabel(t.cartbin.validation.xxx));
     const prefix = t.bin.pattern.split('{')[0].replace(/-+$/, '');
     setText('binZoneMeta', prefix || 'Site');
+    const cartPrefix = t.cartbin.pattern.split('{')[0].replace(/-+$/, '');
+    setText('cartbinPrefix', cartPrefix || 'CRT-MAN1');
   }
 
   function syntaxFromPattern(pattern, values){
@@ -351,6 +396,13 @@
 
     activeTab = tabKey;
     nextPanel.style.display = 'block';
+    ['qr', 'bin', 'cart', 'cartbin', 'scan'].forEach(function(key){
+      document.body.classList.toggle('tab-' + key, activeTab === key);
+    });
+    const addCopy = document.querySelector('#addToSheetBtn .btn-copy');
+    const downloadCopy = document.querySelector('#downloadBtn .btn-copy');
+    if(addCopy) addCopy.textContent = activeTab === 'cartbin' ? 'Add to sheet' : 'Add to print sheet';
+    if(downloadCopy) downloadCopy.textContent = activeTab === 'cartbin' ? 'PNG' : 'Download PNG label';
 
     const typeLabel = document.getElementById('typeLabel');
     const tagEyebrow = document.getElementById('tagEyebrow');
