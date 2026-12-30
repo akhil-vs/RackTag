@@ -2380,16 +2380,23 @@ if(window.caches){
     body.tab-cartbin .grid{
       display:flex;
       flex-direction:column;
+      align-items:stretch;
       gap:12px;
+      width:100%;
     }
     body.tab-cartbin .preview-col{ display:contents; }
     body.tab-cartbin .preview-card{ order:0; }
     body.tab-cartbin .panel-form{ order:1; }
     body.tab-cartbin .panel-sheet{ order:2; }
     body.tab-cartbin .preview-head,
-    body.tab-cartbin .status-line,
-    body.tab-cartbin .live-code-bar,
-    body.tab-cartbin .mobile-suite{ display:none !important; }
+    body.tab-cartbin .status-line{ display:none !important; }
+    body.tab-cartbin .preview-card,
+    body.tab-cartbin .panel-form,
+    body.tab-cartbin .panel-sheet{
+      width:100%;
+      max-width:none;
+      box-sizing:border-box;
+    }
     body.tab-cartbin .preview-card{
       background:#14171e;
       border:1px solid #2a2e38;
@@ -2423,8 +2430,8 @@ if(window.caches){
     body.tab-cartbin .tag-main{ display:contents; }
     body.tab-cartbin .qr-holder{
       order:1;
-      width:112px;
-      min-height:112px;
+      width:min(112px, 42vw);
+      min-height:0;
       margin-bottom:8px;
     }
     body.tab-cartbin .tag-top{ order:2; margin:0 0 8px; }
@@ -2453,7 +2460,9 @@ if(window.caches){
       background:#10131a;
       border:1px solid #2a2e38;
       border-radius:16px;
+      min-width:0;
     }
+    body.tab-cartbin .cartbin-cart-copy{ min-width:0; }
     body.tab-cartbin .cartbin-cart-copy .field-label-row label{
       margin:0;
       color:#c5cad3;
@@ -2469,6 +2478,7 @@ if(window.caches){
     body.tab-cartbin #cartbin-xxx-field .stepper{
       margin:0;
       gap:6px;
+      min-width:0;
     }
     body.tab-cartbin #cartbin-xxx-field .stepper input{
       width:42px;
@@ -2485,11 +2495,14 @@ if(window.caches){
       grid-template-columns:repeat(5, minmax(0, 1fr));
       gap:8px;
       margin:10px 0 12px;
+      width:100%;
     }
     body.tab-cartbin .cartbin-level-tabs .opt,
     body.tab-cartbin .cart-bin{
       appearance:none;
       -webkit-appearance:none;
+      width:100%;
+      min-width:0;
       min-height:44px;
       border:1px solid #2e3440;
       border-radius:12px;
@@ -2504,9 +2517,11 @@ if(window.caches){
       border:none;
       background:transparent;
       padding:0;
+      width:100%;
     }
     body.tab-cartbin .cart-handle{ display:none; }
     body.tab-cartbin .cart-map{
+      width:100%;
       grid-template-columns:repeat(4, minmax(0, 1fr));
       gap:8px;
     }
@@ -2519,6 +2534,7 @@ if(window.caches){
     }
     body.tab-cartbin .actions{
       margin-top:14px;
+      width:100%;
     }
     body.tab-cartbin #addToSheetBtn{ flex:1.55; }
     body.tab-cartbin #downloadBtn{ flex:0.85; }
@@ -2539,6 +2555,60 @@ if(window.caches){
       background:var(--yellow);
       border-color:var(--yellow);
       color:#161616;
+    }
+  }
+
+  @media (max-width:360px){
+    body.tab-cartbin .preview-card,
+    body.tab-cartbin .panel-form{ padding:10px; }
+    body.tab-cartbin .cartbin-cart-field{
+      padding:8px;
+      gap:6px;
+    }
+    body.tab-cartbin #cartbin-xxx-field .step{
+      width:36px;
+      height:36px;
+      flex-basis:36px;
+      font-size:18px;
+    }
+    body.tab-cartbin #cartbin-xxx-field .stepper input{
+      width:34px;
+      flex-basis:34px;
+      font-size:24px;
+    }
+    body.tab-cartbin .cartbin-level-tabs,
+    body.tab-cartbin .cart-map{ gap:6px; }
+    body.tab-cartbin .cartbin-level-tabs .opt,
+    body.tab-cartbin .cart-bin{
+      min-height:40px;
+      font-size:12px;
+      border-radius:10px;
+    }
+    body.tab-cartbin .actions .btn{
+      min-height:44px;
+      padding:10px 6px;
+      font-size:11px;
+    }
+  }
+
+  @media (min-width:520px) and (max-width:960px){
+    body.tab-cartbin .cart-map{
+      grid-template-columns:repeat(6, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width:700px) and (max-width:960px){
+    body.tab-cartbin .grid{
+      display:grid;
+      grid-template-columns:minmax(0, 0.9fr) minmax(0, 1.1fr);
+      align-items:start;
+      gap:12px;
+    }
+    body.tab-cartbin .preview-card{ grid-column:1; grid-row:1; }
+    body.tab-cartbin .panel-form{ grid-column:2; grid-row:1 / span 2; }
+    body.tab-cartbin .panel-sheet{ grid-column:1; grid-row:2; }
+    body.tab-cartbin .cart-map{
+      grid-template-columns:repeat(4, minmax(0, 1fr));
     }
   }
 </style>
