@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/session";
+import { getDefaultOrganization } from "@/lib/db";
 import { createCheckoutSession, isStripeConfigured } from "@/lib/stripe";
 
 export async function POST(request: NextRequest) {
@@ -7,17 +7,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Stripe is not configured." }, { status: 503 });
   }
 
-  const session = await getSessionFromRequest(request);
-  if (!session || session.role !== "admin") {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  const org = await getDefaultOrganization();
+  if (!org) {
+    return NextResponse.json({ error: "No organization configured." }, { status: 503 });
   }
 
-  const origin = request.headers.get("origin") ?? request.nextUrl.origin;
+  const origin = request.nextUrl.origin;
   try {
     const checkout = await createCheckoutSession({
-      orgId: session.orgId,
-      orgName: session.name,
-      customerEmail: session.email,
+      orgId: org.id,
+      orgName: org.name,
+      customerEmail: "",
       plan: "pro",
       successUrl: `${origin}/admin/billing?success=1`,
       cancelUrl: `${origin}/admin/billing?canceled=1`,

@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS organizations (
   stripe_subscription_id TEXT,
   subscription_status TEXT DEFAULT 'inactive',
   webhook_url TEXT,
+  webhook_secret TEXT,
   sso_provider TEXT,
   sso_domain TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -84,3 +85,4 @@ CREATE INDEX IF NOT EXISTS usage_events_created_at_idx ON usage_events (created_
 CREATE INDEX IF NOT EXISTS usage_events_event_type_idx ON usage_events (event_type);
 CREATE INDEX IF NOT EXISTS usage_events_org_id_idx ON usage_events (org_id);
 CREATE INDEX IF NOT EXISTS users_org_id_idx ON users (org_id);
+CREATE UNIQUE INDEX IF NOT EXISTS api_keys_key_hash_idx ON api_keys (key_hash);

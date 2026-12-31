@@ -212,7 +212,6 @@
   };
 
   let orgTemplates = null;
-  let userContext = null;
   let usageStatus = { allowed: true, used: 0, limit: 500, plan: 'free' };
 
   function applyPattern(pattern, values){
@@ -230,12 +229,10 @@
 
   async function loadOrgContext(){
     try {
-      const [meRes, configRes, usageRes] = await Promise.all([
-        fetch('/api/auth/me', { credentials: 'include' }),
-        fetch('/api/org/config', { credentials: 'include' }),
-        fetch('/api/usage/status', { credentials: 'include' })
+      const [configRes, usageRes] = await Promise.all([
+        fetch('/api/org/config'),
+        fetch('/api/usage/status')
       ]);
-      if(meRes.ok) userContext = await meRes.json();
       if(configRes.ok){
         const cfg = await configRes.json();
         orgTemplates = cfg.templates;
@@ -255,15 +252,7 @@
       const topbar = document.querySelector('.topbar');
       if(topbar && topbar.parentNode) topbar.parentNode.insertBefore(banner, topbar.nextSibling);
     }
-    if(userContext && userContext.authenticated){
-      banner.style.display = '';
-      const u = usageStatus;
-      const limitText = u.limit == null ? 'unlimited' : (u.used + '/' + u.limit);
-      const orgName = userContext.org && userContext.org.name ? userContext.org.name : 'Organization';
-      banner.innerHTML = 'Signed in as <strong>' + userContext.user.name + '</strong> (' + orgName + ') · Plan: ' + u.plan + ' · Labels this month: ' + limitText + ' · <a href="/admin">Admin</a>';
-    } else {
-      banner.style.display = 'none';
-    }
+    banner.style.display = 'none';
     const pill = document.getElementById('proPill');
     if(pill) pill.hidden = !(usageStatus && usageStatus.plan === 'pro');
   }
@@ -356,7 +345,8 @@
   }
 
   function trackUsage(eventType, details){
-    if(!isAnalyticsEnabled()) return;
+    const billable = eventType === 'download_png' || eventType === 'add_to_sheet' || eventType === 'print_sheet';
+    if(!isAnalyticsEnabled() && !billable) return;
     const payload = {
       sessionId: getAnalyticsSessionId(),
       event: eventType,

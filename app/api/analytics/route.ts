@@ -3,7 +3,9 @@ import {
   insertUsageEvent,
   isDatabaseConfigured,
 } from "@/lib/analytics-db";
-import { getSessionFromRequest } from "@/lib/session";
+import { consumeRateLimit } from "@/lib/rate-limit";
+import { getDefaultOrganization } from "@/lib/db";
+import { getClientIp } from "@/lib/security";
 import { assertBillableAction } from "@/lib/usage";
 import { dispatchWebhook } from "@/lib/webhooks";
 
@@ -24,6 +26,15 @@ const ALLOWED_EVENTS = new Set([
 ]);
 
 export async function POST(request: NextRequest) {
+  const ip = getClientIp(request);
+  const limit = consumeRateLimit(`analytics:${ip}`, 120, 60 * 1000);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: "Too many requests." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+    );
+  }
+
   if (!isDatabaseConfigured()) {
     return NextResponse.json(
       { error: "Analytics database is not configured." },
@@ -42,15 +53,14 @@ export async function POST(request: NextRequest) {
   const sessionId = typeof data.sessionId === "string" ? data.sessionId.trim() : "";
   const event = typeof data.event === "string" ? data.event.trim() : "";
 
-  if (!sessionId || !event || !ALLOWED_EVENTS.has(event)) {
+  if (!sessionId || sessionId.length > 64 || !event || !ALLOWED_EVENTS.has(event)) {
     return NextResponse.json({ error: "Invalid analytics payload." }, { status: 400 });
   }
 
-  const session = await getSessionFromRequest(request);
-  const gate = await assertBillableAction(session, event);
+  const gate = await assertBillableAction(event);
   if (!gate.ok) {
     return NextResponse.json(
-      { error: gate.status.message ?? "Usage limit reached.", ...gate.status },
+      { error: "Usage limit reached.", ...gate.status },
       { status: 402 },
     );
   }
@@ -67,8 +77,12 @@ export async function POST(request: NextRequest) {
     data.metadata && typeof data.metadata === "object" && !Array.isArray(data.metadata)
       ? (data.metadata as Record<string, unknown>)
       : null;
+  if (metadata && JSON.stringify(metadata).length > 2048) {
+    return NextResponse.json({ error: "Invalid analytics payload." }, { status: 400 });
+  }
 
   try {
+    const org = await getDefaultOrganization();
     await insertUsageEvent({
       sessionId,
       event,
@@ -78,17 +92,15 @@ export async function POST(request: NextRequest) {
       sheetCount,
       userAgent: request.headers.get("user-agent"),
       metadata,
-      orgId: session?.orgId ?? null,
-      userId: session?.userId ?? null,
+      orgId: org?.id ?? null,
+      userId: null,
     });
 
-    if (session?.orgId && ["download_png", "add_to_sheet", "print_sheet"].includes(event)) {
-      dispatchWebhook(session.orgId, `label.${event}`, {
+    if (org?.id && ["download_png", "add_to_sheet", "print_sheet"].includes(event)) {
+      dispatchWebhook(org.id, `label.${event}`, {
         labelCode,
         tab,
         sheetCount,
-        userId: session.userId,
-        userEmail: session.email,
       }).catch(() => undefined);
     }
 

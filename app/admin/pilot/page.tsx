@@ -30,7 +30,6 @@ export default function PilotPage() {
   const [form, setForm] = useState(emptyLead);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
-
   async function loadLeads() {
     const response = await fetch("/api/admin/insights");
     if (!response.ok) return;
@@ -59,15 +58,6 @@ export default function PilotPage() {
     setForm(emptyLead);
     setMessage("Lead saved.");
     loadLeads();
-  }
-
-  async function activatePilot() {
-    const response = await fetch("/api/admin/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "activate_pilot" }),
-    });
-    setMessage(response.ok ? "Pilot plan activated for your organization." : "Failed to activate pilot plan.");
   }
 
   return (
@@ -154,11 +144,8 @@ export default function PilotPage() {
       <section className="admin-card">
         <h2>Activate pilot</h2>
         <p className="admin-muted">
-          Turn on the pilot plan for this organization: custom templates, audit export, and 10,000 labels a month.
+          Pilot plans are activated by RackTag support after the interview. This page cannot change billing on its own.
         </p>
-        <button type="button" onClick={activatePilot}>
-          Activate pilot plan
-        </button>
       </section>
 
       <section className="admin-card">

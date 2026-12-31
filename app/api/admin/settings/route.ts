@@ -1,26 +1,40 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/session";
 import { createApiKey, deleteApiKey, listApiKeys } from "@/lib/api-keys";
 import { dispatchWebhook, listWebhookDeliveries, updateWebhookUrl } from "@/lib/webhooks";
 import {
-  activatePilotPlan,
-  getOrganizationById,
+  getDefaultOrganization,
   updateOrganizationSso,
   updateOrganizationTemplates,
 } from "@/lib/db";
+import { isValidSsoDomain } from "@/lib/security-node";
 import { type LabelTemplateConfig } from "@/lib/templates";
 
-export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session || session.role !== "admin") {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
-  }
+function publicOrg(org: Awaited<ReturnType<typeof getDefaultOrganization>>) {
+  if (!org) return null;
+  return {
+    id: org.id,
+    name: org.name,
+    slug: org.slug,
+    plan: org.plan,
+    monthlyLabelLimit: org.monthlyLabelLimit,
+    customTemplates: org.customTemplates,
+    subscriptionStatus: org.subscriptionStatus,
+    webhookUrl: org.webhookUrl,
+    webhookSecret: org.webhookSecret,
+    ssoProvider: org.ssoProvider,
+    ssoDomain: org.ssoDomain,
+  };
+}
 
+export async function GET() {
   try {
-    const org = await getOrganizationById(session.orgId);
-    const keys = await listApiKeys(session.orgId);
-    const deliveries = await listWebhookDeliveries(session.orgId);
-    return NextResponse.json({ org, keys, deliveries });
+    const org = await getDefaultOrganization();
+    if (!org) {
+      return NextResponse.json({ org: null, keys: [], deliveries: [] });
+    }
+    const keys = await listApiKeys(org.id);
+    const deliveries = await listWebhookDeliveries(org.id);
+    return NextResponse.json({ org: publicOrg(org), keys, deliveries });
   } catch (error) {
     console.error("Settings load failed", error);
     return NextResponse.json({ error: "Failed to load settings." }, { status: 500 });
@@ -28,9 +42,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!session || session.role !== "admin") {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
+  const org = await getDefaultOrganization();
+  if (!org) {
+    return NextResponse.json({ error: "No organization configured." }, { status: 503 });
   }
 
   let body: {
@@ -50,42 +64,53 @@ export async function POST(request: NextRequest) {
 
   try {
     if (body.action === "create_api_key") {
-      const name = body.apiKeyName?.trim() || "Default";
-      const key = await createApiKey(session.orgId, name);
+      const name = (body.apiKeyName?.trim() || "Default").slice(0, 80);
+      const key = await createApiKey(org.id, name);
       return NextResponse.json({ ok: true, apiKey: key });
     }
 
     if (body.action === "delete_api_key" && body.apiKeyId) {
-      await deleteApiKey(session.orgId, body.apiKeyId);
+      await deleteApiKey(org.id, body.apiKeyId);
       return NextResponse.json({ ok: true });
     }
 
     if (body.action === "update_webhook") {
-      await updateWebhookUrl(session.orgId, body.webhookUrl ?? null);
+      try {
+        await updateWebhookUrl(org.id, body.webhookUrl ?? null);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Webhook URL is invalid.";
+        return NextResponse.json({ error: message }, { status: 400 });
+      }
       return NextResponse.json({ ok: true });
     }
 
     if (body.action === "test_webhook") {
-      const result = await dispatchWebhook(session.orgId, "webhook.test", {
+      const result = await dispatchWebhook(org.id, "webhook.test", {
         message: "RackTag webhook test",
-        orgId: session.orgId,
+        orgId: org.id,
       });
       return NextResponse.json({ ok: true, result });
     }
 
     if (body.action === "update_templates" && body.templates) {
-      await updateOrganizationTemplates(session.orgId, body.templates);
+      await updateOrganizationTemplates(org.id, body.templates);
       return NextResponse.json({ ok: true });
     }
 
     if (body.action === "update_sso") {
-      await updateOrganizationSso(session.orgId, body.ssoProvider ?? null, body.ssoDomain ?? null);
+      const domain = body.ssoDomain?.trim().toLowerCase() || null;
+      if (domain && !isValidSsoDomain(domain)) {
+        return NextResponse.json({ error: "SSO domain is invalid." }, { status: 400 });
+      }
+      await updateOrganizationSso(org.id, body.ssoProvider ?? null, domain);
       return NextResponse.json({ ok: true });
     }
 
     if (body.action === "activate_pilot") {
-      await activatePilotPlan(session.orgId);
-      return NextResponse.json({ ok: true, plan: "pilot" });
+      return NextResponse.json(
+        { error: "Pilot activation is handled by RackTag support." },
+        { status: 403 },
+      );
     }
 
     return NextResponse.json({ error: "Unknown action." }, { status: 400 });

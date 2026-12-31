@@ -1,12 +1,10 @@
-import { getSessionFromCookies } from "@/lib/auth";
-import { getOrganizationById, getUsageInsights, listPilotLeads, isDatabaseConfigured } from "@/lib/db";
+import { getDefaultOrganization, getUsageInsights, listPilotLeads, isDatabaseConfigured } from "@/lib/db";
 
 export default async function InsightsPage() {
-  const session = await getSessionFromCookies();
-  const org = session ? await getOrganizationById(session.orgId) : null;
   const dbReady = isDatabaseConfigured();
-  const insights = dbReady ? await getUsageInsights(30) : null;
-  const leads = dbReady ? await listPilotLeads() : [];
+  const org = dbReady ? await getDefaultOrganization().catch(() => null) : null;
+  const insights = dbReady ? await getUsageInsights(30).catch(() => null) : null;
+  const leads = dbReady ? await listPilotLeads().catch(() => []) : [];
 
   const summary = insights?.summary as Record<string, string> | undefined;
   const willingCount = Number(insights?.pilotReady?.willing ?? 0);
@@ -55,7 +53,7 @@ export default async function InsightsPage() {
       </section>
 
       <section className="admin-card">
-        <h2>Your organization</h2>
+        <h2>Organization</h2>
         {org ? (
           <ul className="admin-list">
             <li>Plan: {org.plan}</li>

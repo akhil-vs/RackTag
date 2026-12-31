@@ -21,6 +21,7 @@ export type Organization = {
   stripeSubscriptionId: string | null;
   subscriptionStatus: string;
   webhookUrl: string | null;
+  webhookSecret: string | null;
   ssoProvider: string | null;
   ssoDomain: string | null;
   createdAt: string;
@@ -69,6 +70,7 @@ function rowToOrg(row: Record<string, unknown>): Organization {
       : null,
     subscriptionStatus: String(row.subscription_status ?? "inactive"),
     webhookUrl: row.webhook_url ? String(row.webhook_url) : null,
+    webhookSecret: row.webhook_secret ? String(row.webhook_secret) : null,
     ssoProvider: row.sso_provider ? String(row.sso_provider) : null,
     ssoDomain: row.sso_domain ? String(row.sso_domain) : null,
     createdAt: String(row.created_at),
@@ -118,6 +120,7 @@ export async function ensureSchema() {
           stripe_subscription_id TEXT,
           subscription_status TEXT DEFAULT 'inactive',
           webhook_url TEXT,
+          webhook_secret TEXT,
           sso_provider TEXT,
           sso_domain TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -183,6 +186,8 @@ export async function ensureSchema() {
       await sql`CREATE INDEX IF NOT EXISTS users_org_id_idx ON users (org_id)`;
       await sql`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS org_id TEXT`;
       await sql`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS user_id TEXT`;
+      await sql`ALTER TABLE organizations ADD COLUMN IF NOT EXISTS webhook_secret TEXT`;
+      await sql`CREATE UNIQUE INDEX IF NOT EXISTS api_keys_key_hash_idx ON api_keys (key_hash)`;
     })();
   }
   await schemaReady;
@@ -297,6 +302,11 @@ export async function listOrganizations(): Promise<Organization[]> {
   return rows.map(rowToOrg);
 }
 
+export async function getDefaultOrganization(): Promise<Organization | null> {
+  const orgs = await listOrganizations();
+  return orgs[0] ?? null;
+}
+
 export async function listPilotLeads(): Promise<PilotLead[]> {
   await ensureSchema();
   const { rows } = await sql`SELECT * FROM pilot_leads ORDER BY created_at DESC`;
@@ -353,8 +363,10 @@ export async function upsertPilotLead(input: {
   `;
 }
 
-export async function getUsageInsights(days = 30) {
+export async function getUsageInsights(days = 30, orgId?: string) {
   await ensureSchema();
+  const windowDays = Math.min(365, Math.max(1, Math.floor(days)));
+  const scopedOrgId = orgId ?? null;
   const { rows: summary } = await sql`
     SELECT
       COUNT(*) FILTER (WHERE event_type IN ('download_png', 'add_to_sheet', 'print_sheet')) AS labels_generated,
@@ -365,7 +377,8 @@ export async function getUsageInsights(days = 30) {
       COUNT(*) FILTER (WHERE event_type = 'print_sheet') AS print_sheets,
       COUNT(*) FILTER (WHERE event_type = 'app_open') AS app_opens
     FROM usage_events
-    WHERE created_at >= NOW() - (${days}::text || ' days')::interval
+    WHERE created_at >= NOW() - (${windowDays}::text || ' days')::interval
+      AND (${scopedOrgId}::text IS NULL OR org_id = ${scopedOrgId})
   `;
   const { rows: daily } = await sql`
     SELECT
@@ -373,15 +386,17 @@ export async function getUsageInsights(days = 30) {
       COUNT(*) FILTER (WHERE event_type IN ('download_png', 'add_to_sheet', 'print_sheet')) AS labels,
       COUNT(DISTINCT session_id) AS sessions
     FROM usage_events
-    WHERE created_at >= NOW() - (${days}::text || ' days')::interval
+    WHERE created_at >= NOW() - (${windowDays}::text || ' days')::interval
+      AND (${scopedOrgId}::text IS NULL OR org_id = ${scopedOrgId})
     GROUP BY DATE(created_at)
     ORDER BY day DESC
   `;
   const { rows: byTab } = await sql`
     SELECT tab, COUNT(*) AS count
     FROM usage_events
-    WHERE created_at >= NOW() - (${days}::text || ' days')::interval
+    WHERE created_at >= NOW() - (${windowDays}::text || ' days')::interval
       AND tab IS NOT NULL
+      AND (${scopedOrgId}::text IS NULL OR org_id = ${scopedOrgId})
     GROUP BY tab
     ORDER BY count DESC
   `;
@@ -390,7 +405,8 @@ export async function getUsageInsights(days = 30) {
       COUNT(*) FILTER (WHERE event_type IN ('scan_barcode', 'scan_text', 'speech_result')) AS scans,
       COUNT(*) FILTER (WHERE event_type = 'tab_change' AND tab = 'scan') AS scan_tab_visits
     FROM usage_events
-    WHERE created_at >= NOW() - (${days}::text || ' days')::interval
+    WHERE created_at >= NOW() - (${windowDays}::text || ' days')::interval
+      AND (${scopedOrgId}::text IS NULL OR org_id = ${scopedOrgId})
   `;
   const { rows: pilotReady } = await sql`
     SELECT COUNT(*) AS willing
@@ -446,13 +462,21 @@ export async function activatePilotPlan(orgId: string) {
 
 export async function findOrganizationBySsoDomain(domain: string) {
   await ensureSchema();
-  const slug = domain.replace(/\./g, "-");
   const { rows } = await sql`
     SELECT * FROM organizations
-    WHERE sso_domain = ${domain} OR slug = ${slug}
+    WHERE sso_domain = ${domain}
     LIMIT 1
   `;
   return rows[0] ? rowToOrg(rows[0]) : null;
+}
+
+export async function setOrganizationWebhookSecret(orgId: string, webhookSecret: string) {
+  await ensureSchema();
+  await sql`
+    UPDATE organizations
+    SET webhook_secret = ${webhookSecret}
+    WHERE id = ${orgId}
+  `;
 }
 
 export async function markOrganizationEnterpriseSso(orgId: string, domain: string) {
@@ -464,8 +488,9 @@ export async function markOrganizationEnterpriseSso(orgId: string, domain: strin
   `;
 }
 
-export async function getAuditEvents(orgId: string, limit = 5000) {
+export async function getAuditEvents(orgId?: string | null, limit = 5000) {
   await ensureSchema();
+  const scopedOrgId = orgId ?? null;
   const { rows } = await sql`
     SELECT
       ue.created_at,
@@ -477,7 +502,7 @@ export async function getAuditEvents(orgId: string, limit = 5000) {
       u.name AS user_name
     FROM usage_events ue
     LEFT JOIN users u ON u.id = ue.user_id
-    WHERE ue.org_id = ${orgId}
+    WHERE (${scopedOrgId}::text IS NULL OR ue.org_id = ${scopedOrgId})
     ORDER BY ue.created_at DESC
     LIMIT ${limit}
   `;

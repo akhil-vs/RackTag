@@ -6,6 +6,7 @@ import { DEFAULT_TEMPLATES, parseOrgTemplates, type LabelTemplateConfig } from "
 type SettingsData = {
   org: {
     webhookUrl: string | null;
+    webhookSecret: string | null;
     customTemplates: unknown;
   } | null;
   keys: Array<{ id: string; name: string; lastUsedAt: string | null; createdAt: string }>;
@@ -79,13 +80,10 @@ export default function EnterprisePage() {
       <section className="admin-card">
         <h1>Integrations</h1>
         <p className="admin-muted">
-          Site label patterns, API keys, and a webhook for your warehouse system. Single sign-on is available on the Enterprise plan.
+          Site label patterns, API keys, and a webhook for your warehouse system.
         </p>
         <ul className="admin-list">
-          <li>
-            Single sign-on: <a href="/api/auth/sso">Sign in with SSO</a>
-          </li>
-          <li>API: create a key below, then send label requests with that key.</li>
+          <li>API: generate label codes from `/api/v1/labels`.</li>
           <li>Webhook: RackTag posts label events to the address you save.</li>
         </ul>
       </section>
@@ -166,6 +164,13 @@ export default function EnterprisePage() {
             Send test webhook
           </button>
         </form>
+        {data?.org?.webhookSecret ? (
+          <p className="admin-muted" style={{ marginTop: 12 }}>
+            Signing secret: <code>{data.org.webhookSecret}</code>
+            <br />
+            Verify <code>X-RackTag-Signature</code> as HMAC-SHA256 of <code>timestamp.body</code>.
+          </p>
+        ) : null}
         <table className="admin-table" style={{ marginTop: 16 }}>
           <thead>
             <tr>

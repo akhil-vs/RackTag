@@ -31,7 +31,9 @@ export async function POST(request: NextRequest) {
       const checkout = event.data.object as Stripe.Checkout.Session;
       const orgId = checkout.metadata?.orgId;
       const plan = (checkout.metadata?.plan ?? "pro") as PlanId;
-      if (orgId) {
+      const paid =
+        checkout.payment_status === "paid" || checkout.payment_status === "no_payment_required";
+      if (orgId && paid) {
         await updateOrganizationPlan(
           orgId,
           plan,

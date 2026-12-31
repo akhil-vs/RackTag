@@ -1,21 +1,17 @@
-import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest, requireAdminRole } from "@/lib/session";
-import { getAuditEvents } from "@/lib/db";
+import { NextResponse } from "next/server";
+import { getAuditEvents, getDefaultOrganization } from "@/lib/db";
 
 function csvEscape(value: unknown) {
-  const text = value == null ? "" : String(value);
+  let text = value == null ? "" : String(value);
+  if (/^[=+\-@]/.test(text)) text = `'${text}`;
   if (/[",\n]/.test(text)) return `"${text.replace(/"/g, '""')}"`;
   return text;
 }
 
-export async function GET(request: NextRequest) {
-  const session = await getSessionFromRequest(request);
-  if (!requireAdminRole(session) || !session) {
-    return NextResponse.json({ error: "Forbidden." }, { status: 403 });
-  }
-
+export async function GET() {
   try {
-    const rows = await getAuditEvents(session.orgId);
+    const org = await getDefaultOrganization();
+    const rows = await getAuditEvents(org?.id ?? null);
     const header = [
       "created_at",
       "event_type",
@@ -34,7 +30,7 @@ export async function GET(request: NextRequest) {
     return new NextResponse(lines.join("\n"), {
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="racktag-audit-${session.orgId}.csv"`,
+        "Content-Disposition": `attachment; filename="racktag-audit.csv"`,
       },
     });
   } catch (error) {
