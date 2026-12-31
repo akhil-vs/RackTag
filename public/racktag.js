@@ -1,5 +1,5 @@
 (function(){
-  // populate button-group selectors (bin levels A–N, cart levels A–E, slots 1–12)
+  // populate button-group selectors (bin levels A–N, cart levels A–J, slots 1–12)
   const letters = Array.from({length:14}, (_,i)=>String.fromCharCode(65+i)); // A–N
   const slots = Array.from({length:12}, (_,i)=>String(i+1)); // 1–12
 
@@ -20,14 +20,14 @@
     });
   }
 
-  const CART_MAP_LEVELS = ['A', 'B', 'C', 'D', 'E'];
+  const CART_MAP_LEVELS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
   const CART_MAP_SLOTS = slots;
 
   buildButtonGroup('bin-y', letters);
   buildButtonGroup('cartbin-y', CART_MAP_LEVELS);
   buildButtonGroup('cartbin-z', slots);
 
-  // Every cart uses the same physical bins: A-1…A-12 through E-1…E-12 (5×12)
+  // Every cart uses the same physical bins: A-1…A-12 through J-1…J-12 (10×12)
 
   function cartMapBins(){
     const bins = [];
@@ -616,7 +616,7 @@
       const xxx = parseInt(cartBinValues.xxx || cartBinValues.cart, 10);
       const y = String(cartBinValues.y || cartBinValues.level || '').toUpperCase();
       const z = parseInt(cartBinValues.z || cartBinValues.slot, 10);
-      if(inBounds(xxx, templates.cartbin.validation.xxx) && /^[A-E]$/.test(y) && z >= 1 && z <= 12){
+      if(inBounds(xxx, templates.cartbin.validation.xxx) && /^[A-J]$/.test(y) && z >= 1 && z <= 12){
         const cart = String(xxx);
         const slot = String(z);
         return {
@@ -649,7 +649,7 @@
     const hasCart = tokens.indexOf('cart') !== -1 || tokens.indexOf('cartbin') !== -1;
     const hasBinWord = tokens.indexOf('bin') !== -1 || tokens.indexOf('been') !== -1 || tokens.indexOf('ben') !== -1;
 
-    const cartBinMatch = joined.match(/(?:^|\s)(?:cart(?:\s+bin)?|cartbin)\s+(\d{1,3})\s+([a-e])\s+(\d{1,2})(?:\s|$)/);
+    const cartBinMatch = joined.match(/(?:^|\s)(?:cart(?:\s+bin)?|cartbin)\s+(\d{1,3})\s+([a-j])\s+(\d{1,2})(?:\s|$)/);
     if(cartBinMatch){
       const xxx = parseInt(cartBinMatch[1], 10);
       const y = cartBinMatch[2].toUpperCase();
