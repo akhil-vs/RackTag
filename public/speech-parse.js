@@ -315,7 +315,7 @@
 
     if (cartbinPrefix && packed.indexOf(cartbinPrefix) === 0) {
       rest = packed.slice(cartbinPrefix.length);
-      var cartbinMatch = rest.match(/^(\d+)([A-N])(\d{1,2})$/);
+      var cartbinMatch = rest.match(/^(\d+)([A-J])(\d{1,2})$/);
       cartOnlyMatch = rest.match(/^(\d+)$/);
       if (cartbinMatch) {
         cart = parseInt(cartbinMatch[1], 10);
@@ -431,14 +431,16 @@
 
     if (letter && slotNum) {
       var slot = slotNum.token.value;
-      if (!inRange(cart, templates.cartbin.validation.xxx) || slot < 1 || slot > 12) {
+      if (!inRange(cart, templates.cartbin.validation.xxx) || !/^[A-J]$/.test(letter.letter) || slot < 1 || slot > 12) {
         return {
           ok: false,
           kind: "cartbin",
           heard: raw,
           error: !inRange(cart, templates.cartbin.validation.xxx)
             ? rangeError("Cart", templates.cartbin.validation.xxx)
-            : "Slot must be between 1 and 12.",
+            : !/^[A-J]$/.test(letter.letter)
+              ? "Cart bin level must be between A and J."
+              : "Slot must be between 1 and 12.",
         };
       }
       return {
