@@ -809,6 +809,16 @@
     padding:10px;
     position:relative;
     text-align:center;
+    cursor:pointer;
+  }
+  .sheet-item.is-selected{
+    border-style:solid;
+    border-color:var(--yellow);
+    box-shadow:0 0 0 1px var(--yellow);
+  }
+  .sheet-item:focus-visible{
+    outline:2px solid var(--yellow);
+    outline-offset:2px;
   }
   .sheet-item .code{
     font-size:10.5px;
@@ -2498,6 +2508,9 @@
       background:#F7F4EC;
       border-color:#C9C3B2;
     }
+    [data-theme="light"] .sheet-item.is-selected{
+      border-color:var(--yellow);
+    }
     [data-theme="light"] .sheet-item .code,
     [data-theme="light"] .sheet-index{ color:#1E1E1E; }
     [data-theme="light"] .app-nav{
@@ -3445,6 +3458,9 @@
     [data-theme="light"] .sheet-item{
       background:#F7F4EC;
       border-color:#C9C3B2;
+    }
+    [data-theme="light"] .sheet-item.is-selected{
+      border-color:var(--yellow);
     }
     [data-theme="light"] .sheet-item .code{ color:#1E1E1E; }
     [data-theme="light"] #downloadBtn,
