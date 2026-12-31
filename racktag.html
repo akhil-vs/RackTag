@@ -2108,12 +2108,14 @@ if(window.caches){
     .tag{
       width:min(100%, 230px);
       max-width:230px;
+      min-height:254px;
       margin:0 auto;
       padding:18px 16px 16px;
       border:none;
       border-radius:8px;
       box-shadow:0 14px 28px rgba(0,0,0,0.45);
       text-align:center;
+      background:var(--label-bg);
     }
     .tag-stage.is-zoomed .tag{ transform:scale(1.06); }
     .tag-top{
@@ -2143,9 +2145,28 @@ if(window.caches){
     }
     .tag .qr-holder{
       width:136px;
+      height:136px;
       flex:none;
       min-height:136px;
       margin:0 auto 8px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+    .tag .qr-holder canvas,
+    .tag .qr-holder img{
+      width:136px !important;
+      height:136px !important;
+      max-width:136px;
+    }
+    .tag .qr-holder:empty::before{
+      content:"";
+      display:block;
+      width:136px;
+      height:136px;
+      box-sizing:border-box;
+      border:1px dashed #cfc6ae;
+      background:#fbf7e9;
     }
     .tag-copy{ width:100%; min-width:0; }
     .tag .code{
@@ -2156,6 +2177,7 @@ if(window.caches){
       white-space:normal;
       overflow:visible;
       text-overflow:clip;
+      min-height:16px;
     }
     .tag .ticks{ justify-content:center; margin-top:8px; gap:1.5px; }
     .tag .ticks div{ width:2px; height:22px !important; }
@@ -2500,10 +2522,24 @@ if(window.caches){
       padding:20px;
     }
     .print-tag{
-      border:1.5px dashed #000;
-      padding:10px;
+      background:#FBF7E9;
+      border:none;
+      border-radius:8px;
+      padding:14px 12px 12px;
       text-align:center;
       break-inside:avoid;
+    }
+    .print-tag .eyebrow{
+      display:inline-block;
+      background:#FFD700;
+      color:#161616;
+      font-family:'Oswald', sans-serif;
+      font-size:9px;
+      letter-spacing:0.08em;
+      text-transform:uppercase;
+      padding:4px 8px;
+      border-radius:4px;
+      margin-bottom:8px;
     }
     .print-tag .code{
       font-family:'IBM Plex Mono', monospace;
@@ -2511,6 +2547,16 @@ if(window.caches){
       font-weight:700;
       margin-top:6px;
       word-break:break-all;
+    }
+    .print-tag .ticks{
+      display:flex;
+      justify-content:center;
+      gap:1.5px;
+      margin-top:8px;
+    }
+    .print-tag .ticks div{
+      width:2px;
+      background:#1E1E1E;
     }
   }
   @media print and (min-width:8in){
@@ -2888,7 +2934,7 @@ if(window.caches){
   </div>
 </nav>
 
-<script src="/racktag.js?v=16"></script>
+<script src="/racktag.js?v=17"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </body>
 </html>

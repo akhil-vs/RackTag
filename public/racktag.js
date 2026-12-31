@@ -1463,6 +1463,86 @@
   });
 
   // ---- composite canvas for PNG download ----
+  function isMobileLabel(){
+    return window.matchMedia && window.matchMedia('(max-width:960px)').matches;
+  }
+
+  function drawLabelTicks(ctx, centerX, top, count){
+    const gap = 3;
+    const barW = 3;
+    const total = count * barW + (count - 1) * gap;
+    let x = centerX - total / 2;
+    ctx.fillStyle = '#1E1E1E';
+    for(let i = 0; i < count; i++){
+      const h = (i % 5 === 0) ? 28 : 16;
+      ctx.fillRect(x, top + (28 - h), barW, h);
+      x += barW + gap;
+    }
+  }
+
+  function drawMobileTagCanvas(ctx, out, qrCanvas, code){
+    ctx.fillStyle = '#FBF7E9';
+    ctx.fillRect(0, 0, out.width, out.height);
+
+    const kind = currentLabelKind().toUpperCase();
+    ctx.font = '600 16px Oswald, sans-serif';
+    const badgePadX = 14;
+    const badgeW = Math.max(72, ctx.measureText(kind).width + badgePadX * 2);
+    const badgeH = 28;
+    const badgeX = (out.width - badgeW) / 2;
+    const badgeY = 28;
+    ctx.fillStyle = '#FFD700';
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 6);
+    else ctx.rect(badgeX, badgeY, badgeW, badgeH);
+    ctx.fill();
+    ctx.fillStyle = '#161616';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(kind, out.width / 2, badgeY + badgeH / 2 + 1);
+    ctx.textBaseline = 'alphabetic';
+
+    if(qrCanvas){
+      ctx.drawImage(qrCanvas, (out.width - 260) / 2, 76, 260, 260);
+    }
+
+    ctx.fillStyle = '#1E1E1E';
+    ctx.font = '700 22px "IBM Plex Mono", monospace';
+    wrapText(ctx, code, out.width / 2, 372, 400, 26);
+    drawLabelTicks(ctx, out.width / 2, 430, 24);
+  }
+
+  function drawDesktopTagCanvas(ctx, out, qrCanvas, code){
+    ctx.fillStyle = '#FBF7E9';
+    ctx.fillRect(0,0,out.width,out.height);
+    ctx.setLineDash([8,6]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#1E1E1E';
+    ctx.strokeRect(10,10,out.width-20,out.height-20);
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.arc(34,34,10,0,Math.PI*2);
+    ctx.fillStyle = '#3A3F46';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#FBF7E9';
+    ctx.stroke();
+
+    ctx.fillStyle = '#B8410E';
+    ctx.font = '600 16px Oswald, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(currentLabelKind().toUpperCase(), out.width/2, 55);
+
+    if(qrCanvas){
+      ctx.drawImage(qrCanvas, (out.width-260)/2, 75, 260, 260);
+    }
+
+    ctx.fillStyle = '#1E1E1E';
+    ctx.font = '600 22px "IBM Plex Mono", monospace';
+    wrapText(ctx, code, out.width/2, 380, 360, 26);
+  }
+
   function buildTagCanvas(code, callback){
     const tmp = document.createElement('div');
     tmp.style.position='fixed'; tmp.style.left='-9999px';
@@ -1472,37 +1552,12 @@
     setTimeout(()=>{
       const qrCanvas = tmp.querySelector('canvas');
       const out = document.createElement('canvas');
-      out.width = 420; out.height = 540;
+      const mobile = isMobileLabel();
+      out.width = mobile ? 460 : 420;
+      out.height = mobile ? 508 : 540;
       const ctx = out.getContext('2d');
-
-      ctx.fillStyle = '#FBF7E9';
-      ctx.fillRect(0,0,out.width,out.height);
-      ctx.setLineDash([8,6]);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#1E1E1E';
-      ctx.strokeRect(10,10,out.width-20,out.height-20);
-      ctx.setLineDash([]);
-
-      ctx.beginPath();
-      ctx.arc(34,34,10,0,Math.PI*2);
-      ctx.fillStyle = '#3A3F46';
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#FBF7E9';
-      ctx.stroke();
-
-      ctx.fillStyle = '#B8410E';
-      ctx.font = '600 16px Oswald, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(currentLabelKind().toUpperCase(), out.width/2, 55);
-
-      if(qrCanvas){
-        ctx.drawImage(qrCanvas, (out.width-260)/2, 75, 260, 260);
-      }
-
-      ctx.fillStyle = '#1E1E1E';
-      ctx.font = '600 22px "IBM Plex Mono", monospace';
-      wrapText(ctx, code, out.width/2, 380, 360, 26);
+      if(mobile) drawMobileTagCanvas(ctx, out, qrCanvas, code);
+      else drawDesktopTagCanvas(ctx, out, qrCanvas, code);
 
       document.body.removeChild(tmp);
       callback(out);
@@ -1631,12 +1686,24 @@
     sheet.forEach(item=>{
       const cell = document.createElement('div');
       cell.className = 'print-tag';
+      const eyebrow = document.createElement('div');
+      eyebrow.className = 'eyebrow';
+      eyebrow.textContent = typeLabels[item.type] || currentLabelKind();
+      cell.appendChild(eyebrow);
       const holder = document.createElement('div');
       cell.appendChild(holder);
       const codeEl = document.createElement('div');
       codeEl.className = 'code';
       codeEl.textContent = item.code;
       cell.appendChild(codeEl);
+      const ticks = document.createElement('div');
+      ticks.className = 'ticks';
+      for(let i=0;i<24;i++){
+        const d = document.createElement('div');
+        d.style.height = ((i % 5 === 0) ? 14 : 8) + 'px';
+        ticks.appendChild(d);
+      }
+      cell.appendChild(ticks);
       printSheetEl.appendChild(cell);
       renderQR(holder, item.code, 110);
     });
