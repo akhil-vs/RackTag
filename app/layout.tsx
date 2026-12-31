@@ -23,7 +23,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
       <head>
         <script
           dangerouslySetInnerHTML={{
@@ -57,7 +57,7 @@ export default function RootLayout({
           strategy="lazyOnload"
         />
           <Script src="/speech-parse.js?v=4" strategy="afterInteractive" />
-          <Script src="/racktag.js?v=21" strategy="afterInteractive" />
+          <Script src="/racktag.js?v=22" strategy="afterInteractive" />
       </body>
     </html>
   );
