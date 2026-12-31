@@ -1,5 +1,5 @@
 (function(){
-  // populate button-group selectors (levels A–N, bin slots 1–12)
+  // populate button-group selectors (bin levels A–N, cart levels A–E, slots 1–12)
   const letters = Array.from({length:14}, (_,i)=>String.fromCharCode(65+i)); // A–N
   const slots = Array.from({length:12}, (_,i)=>String(i+1)); // 1–12
 
@@ -41,7 +41,8 @@
 
   function cartInVisualRange(inputId){
     const n = parseInt(document.getElementById(inputId).value, 10);
-    return Number.isInteger(n) && n >= 1 && n <= 999;
+    const bounds = getTemplates().cartbin.validation.xxx;
+    return Number.isInteger(n) && n >= bounds.min && n <= bounds.max;
   }
 
   function buildCartMap(id, onPick){
@@ -156,6 +157,7 @@
   let activeTab = 'qr';
   let actionAttempted = false;
   let lastIssue = 'waiting';
+  let qrLabelKind = 'Custom';
 
   const ANALYTICS_OPT_KEY = 'racktag_analytics_opt_in';
   const ANALYTICS_SESSION_KEY = 'racktag_analytics_session';
@@ -382,6 +384,9 @@
       try { stopCamera(); } catch(_) {}
       try { stopSpeech(); } catch(_) {}
     }
+    if(activeTab === 'qr' && tabKey !== 'qr'){
+      try { cancelVoiceRecord(); } catch(_) {}
+    }
 
     actionAttempted = false;
     document.querySelectorAll('.tab, .app-nav-item').forEach(x=>{
@@ -435,6 +440,300 @@
   function markInvalid(touchErrors, hardInvalid){
     if(!touchErrors) return;
     lastIssue = hardInvalid || actionAttempted ? 'invalid' : 'waiting';
+  }
+
+  const DIGIT_WORDS = { zero:0, oh:0, o:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9 };
+  const TEEN_WORDS = { ten:10, eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19 };
+  const TEN_WORDS = { twenty:20, thirty:30, forty:40, fifty:50, sixty:60, seventy:70, eighty:80, ninety:90 };
+  const LETTER_WORDS = {
+    a:'A', ay:'A', alpha:'A',
+    b:'B', be:'B', bee:'B', bravo:'B',
+    c:'C', see:'C', sea:'C', charlie:'C',
+    d:'D', dee:'D', delta:'D',
+    e:'E', ee:'E', echo:'E',
+    f:'F', ef:'F', eff:'F', foxtrot:'F',
+    g:'G', gee:'G', golf:'G',
+    h:'H', aitch:'H', haitch:'H', hotel:'H',
+    i:'I', eye:'I', india:'I',
+    j:'J', jay:'J', juliet:'J',
+    k:'K', kay:'K', kilo:'K',
+    l:'L', el:'L', ell:'L', lima:'L',
+    m:'M', em:'M', mike:'M',
+    n:'N', en:'N', november:'N'
+  };
+  const INTENT_FILLER = {
+    please:1, the:1, for:1, of:1, to:1, and:1, level:1, tier:1, aisle:1, slot:1,
+    number:1, id:1, position:1, location:1, code:1, qr:1, generate:1, make:1
+  };
+
+  function isNumberWord(word){
+    return DIGIT_WORDS[word] != null || TEEN_WORDS[word] != null || TEN_WORDS[word] != null || word === 'hundred' || word === 'thousand';
+  }
+
+  function parsePlaceValue(words, start){
+    let total = 0;
+    let current = 0;
+    let consumed = 0;
+    let saw = false;
+    for(let i = start; i < words.length; i++){
+      const w = words[i];
+      if(w === 'and' && saw){
+        consumed++;
+        continue;
+      }
+      if(/^\d+$/.test(w)){
+        if(saw) break;
+        return { value: parseInt(w, 10), consumed: 1, text: String(parseInt(w, 10)) };
+      }
+      if(DIGIT_WORDS[w] != null){
+        if(current >= 10 && current < 20) break;
+        if(current >= 20 && current % 10 !== 0) break;
+        if(current >= 100 && current % 100 !== 0) break;
+        if(current >= 20 && current % 10 === 0) current += DIGIT_WORDS[w];
+        else if(current === 0 || current % 100 === 0) current += DIGIT_WORDS[w];
+        else break;
+      } else if(TEEN_WORDS[w] != null){
+        if(current !== 0 && current % 100 !== 0) break;
+        current += TEEN_WORDS[w];
+      } else if(TEN_WORDS[w] != null){
+        if(current !== 0 && current % 100 !== 0) break;
+        current += TEN_WORDS[w];
+      } else if(w === 'hundred'){
+        current = (current || 1) * 100;
+      } else if(w === 'thousand'){
+        total += (current || 1) * 1000;
+        current = 0;
+      } else {
+        break;
+      }
+      saw = true;
+      consumed++;
+    }
+    if(!saw) return null;
+    const value = total + current;
+    return { value: value, consumed: consumed, text: String(value) };
+  }
+
+  function consumeNumber(words, start){
+    if(/^\d+$/.test(words[start])){
+      return { text: String(parseInt(words[start], 10)), consumed: 1 };
+    }
+    if(!isNumberWord(words[start])) return null;
+
+    let end = start;
+    let sawScale = false;
+    let onlyDigits = true;
+    while(end < words.length && (isNumberWord(words[end]) || (words[end] === 'and' && end > start))){
+      if(words[end] === 'hundred' || words[end] === 'thousand') sawScale = true;
+      if(words[end] !== 'and' && DIGIT_WORDS[words[end]] == null) onlyDigits = false;
+      end++;
+    }
+    const span = words.slice(start, end).filter(function(w){ return w !== 'and'; });
+
+    if(!sawScale && onlyDigits && span.length >= 2){
+      return { text: span.map(function(w){ return String(DIGIT_WORDS[w]); }).join(''), consumed: end - start };
+    }
+
+    if(sawScale){
+      const parsed = parsePlaceValue(words, start);
+      if(parsed) return { text: parsed.text, consumed: parsed.consumed };
+    }
+
+    const chunks = [];
+    let i = start;
+    while(i < end){
+      if(words[i] === 'and'){ i++; continue; }
+      const parsed = parsePlaceValue(words, i);
+      if(!parsed) break;
+      chunks.push(parsed.text);
+      i += parsed.consumed;
+    }
+    if(!chunks.length) return null;
+    if(chunks.length === 1) return { text: chunks[0], consumed: i - start };
+    const joined = chunks.join('');
+    if(joined.length >= 3 && joined.length <= 4){
+      return { text: joined, consumed: i - start };
+    }
+    const first = parsePlaceValue(words, start);
+    return { text: chunks[0], consumed: first ? first.consumed : 1 };
+  }
+
+  function normalizeIntentTokens(raw){
+    const words = String(raw).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const out = [];
+    for(let i = 0; i < words.length; ){
+      const num = consumeNumber(words, i);
+      if(num){
+        out.push(num.text);
+        i += num.consumed;
+        continue;
+      }
+      const word = words[i];
+      if(LETTER_WORDS[word] && word.length > 1){
+        out.push(LETTER_WORDS[word].toLowerCase());
+      } else if(!INTENT_FILLER[word]){
+        out.push(word);
+      }
+      i++;
+    }
+    return out;
+  }
+
+  function inBounds(n, bounds){
+    return Number.isInteger(n) && n >= bounds.min && n <= bounds.max;
+  }
+
+  function matchPatternValues(pattern, text){
+    const keys = [];
+    const source = String(pattern).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\\\{(\w+)\\\}/g, function(_, key){
+      keys.push(key);
+      return '([A-Za-z0-9]+)';
+    });
+    const match = String(text).match(new RegExp('^' + source + '$', 'i'));
+    if(!match) return null;
+    const values = {};
+    keys.forEach(function(key, idx){ values[key] = match[idx + 1]; });
+    return values;
+  }
+
+  function matchExistingTemplateCode(text, templates){
+    const binValues = matchPatternValues(templates.bin.pattern, text);
+    if(binValues){
+      const xxx = parseInt(binValues.xxx || binValues.aisle, 10);
+      const y = String(binValues.y || binValues.level || '').toUpperCase();
+      const zzzz = parseInt(binValues.zzzz || binValues.bin, 10);
+      const v = templates.bin.validation;
+      if(/^[A-N]$/.test(y) && inBounds(xxx, v.xxx) && inBounds(zzzz, v.zzzz)){
+        return {
+          kind: 'Bin',
+          code: applyPattern(templates.bin.pattern, { xxx: xxx, y: y, zzzz: zzzz, aisle: xxx, level: y, bin: zzzz }),
+          xxx: xxx, y: y, zzzz: zzzz
+        };
+      }
+    }
+    const cartBinValues = matchPatternValues(templates.cartbin.pattern, text);
+    if(cartBinValues){
+      const xxx = parseInt(cartBinValues.xxx || cartBinValues.cart, 10);
+      const y = String(cartBinValues.y || cartBinValues.level || '').toUpperCase();
+      const z = parseInt(cartBinValues.z || cartBinValues.slot, 10);
+      if(inBounds(xxx, templates.cartbin.validation.xxx) && /^[A-E]$/.test(y) && z >= 1 && z <= 12){
+        const cart = String(xxx);
+        const slot = String(z);
+        return {
+          kind: 'Cart bin',
+          code: applyPattern(templates.cartbin.pattern, { xxx: cart, y: y, z: slot, cart: cart, level: y, slot: slot }),
+          xxx: xxx, y: y, z: z
+        };
+      }
+    }
+    const cartValues = matchPatternValues(templates.cart.pattern, text);
+    if(cartValues){
+      const xxx = parseInt(cartValues.xxx || cartValues.cart, 10);
+      if(inBounds(xxx, templates.cart.validation.xxx)){
+        const cart = String(xxx);
+        return { kind: 'Cart', code: applyPattern(templates.cart.pattern, { xxx: cart, cart: cart }), xxx: xxx };
+      }
+    }
+    return null;
+  }
+
+  function interpretCustomPayload(raw){
+    const text = String(raw || '').trim();
+    if(!text || /https?:\/\//i.test(text) || /^www\./i.test(text)) return null;
+    const templates = getTemplates();
+    const existing = matchExistingTemplateCode(text, templates);
+    if(existing) return existing;
+    const tokens = normalizeIntentTokens(text);
+    if(!tokens.length) return null;
+    const joined = tokens.join(' ');
+    const hasCart = tokens.indexOf('cart') !== -1 || tokens.indexOf('cartbin') !== -1;
+    const hasBinWord = tokens.indexOf('bin') !== -1 || tokens.indexOf('been') !== -1 || tokens.indexOf('ben') !== -1;
+
+    const cartBinMatch = joined.match(/(?:^|\s)(?:cart(?:\s+bin)?|cartbin)\s+(\d{1,3})\s+([a-e])\s+(\d{1,2})(?:\s|$)/);
+    if(cartBinMatch){
+      const xxx = parseInt(cartBinMatch[1], 10);
+      const y = cartBinMatch[2].toUpperCase();
+      const z = parseInt(cartBinMatch[3], 10);
+      const v = templates.cartbin.validation.xxx;
+      if(!inBounds(xxx, v)) return { error: 'Cart must be between ' + v.min + ' and ' + v.max + '.' };
+      if(z < 1 || z > 12) return { error: 'Cart bin slot must be between 1 and 12.' };
+      const cart = String(xxx);
+      const slot = String(z);
+      return {
+        kind: 'Cart bin',
+        code: applyPattern(templates.cartbin.pattern, { xxx: cart, y: y, z: slot, cart: cart, level: y, slot: slot }),
+        xxx: xxx, y: y, z: z
+      };
+    }
+
+    if(!hasCart){
+      const binMatch = joined.match(/(?:^|\s)(?:bin|been|ben)?\s*(\d{1,3})\s+([a-n])\s+(?:(?:bin|been|ben)\s+)?(\d{3,4})(?:\s|$)/);
+      if(binMatch){
+        const xxx = parseInt(binMatch[1], 10);
+        const y = binMatch[2].toUpperCase();
+        const zzzz = parseInt(binMatch[3], 10);
+        const v = templates.bin.validation;
+        const shaped = String(binMatch[1]).length === 3 && String(binMatch[3]).length === 4;
+        if(hasBinWord || (shaped && inBounds(xxx, v.xxx) && inBounds(zzzz, v.zzzz))){
+          if(!inBounds(xxx, v.xxx)) return { error: 'Aisle must be between ' + v.xxx.min + ' and ' + v.xxx.max + '.' };
+          if(!inBounds(zzzz, v.zzzz)) return { error: 'Bin must be between ' + v.zzzz.min + ' and ' + v.zzzz.max + '.' };
+          return {
+            kind: 'Bin',
+            code: applyPattern(templates.bin.pattern, { xxx: xxx, y: y, zzzz: zzzz, aisle: xxx, level: y, bin: zzzz }),
+            xxx: xxx, y: y, zzzz: zzzz
+          };
+        }
+      }
+    }
+
+    const cartMatch = joined.match(/(?:^|\s)cart\s+(\d{1,3})(?:\s|$)/);
+    if(cartMatch && !hasBinWord){
+      const xxx = parseInt(cartMatch[1], 10);
+      const v = templates.cart.validation.xxx;
+      if(!inBounds(xxx, v)) return { error: 'Cart must be between ' + v.min + ' and ' + v.max + '.' };
+      const cart = String(xxx);
+      return { kind: 'Cart', code: applyPattern(templates.cart.pattern, { xxx: cart, cart: cart }), xxx: xxx };
+    }
+
+    return null;
+  }
+
+  function setQrTemplateNote(text, isError){
+    const note = document.getElementById('qrTemplateNote');
+    if(!note) return;
+    if(!text){
+      note.hidden = true;
+      note.textContent = '';
+      note.classList.remove('is-error');
+      return;
+    }
+    note.hidden = false;
+    note.textContent = text;
+    note.classList.toggle('is-error', !!isError);
+  }
+
+  function applyIntentToForms(intent){
+    if(!intent || intent.error) return;
+    if(intent.kind === 'Bin'){
+      const aisle = document.getElementById('bin-xxx');
+      const bin = document.getElementById('bin-zzzz');
+      if(aisle) aisle.value = String(intent.xxx);
+      if(bin) bin.value = String(intent.zzzz);
+      selectGroupValue('bin-y', intent.y);
+    } else if(intent.kind === 'Cart'){
+      const cart = document.getElementById('cart-xxx');
+      if(cart) cart.value = String(intent.xxx);
+    } else if(intent.kind === 'Cart bin'){
+      const cart = document.getElementById('cartbin-xxx');
+      if(cart) cart.value = String(intent.xxx);
+      selectGroupValue('cartbin-y', intent.y);
+      selectGroupValue('cartbin-z', String(intent.z));
+    }
+  }
+
+  function currentLabelKind(){
+    if(activeTab === 'qr') return qrLabelKind || 'Custom';
+    return typeLabels[activeTab] || '';
   }
 
   function computeCode(forTab){
@@ -557,12 +856,45 @@
       const raw = document.getElementById('qr-text').value;
       const val = raw.trim();
       const ok = val.length > 0;
-      if(touchErrors) setError('qr-text-field', !ok && (actionAttempted || raw.length > 0));
+      const errEl = document.querySelector('#qr-text-field .err-msg');
       if(!ok){
+        qrLabelKind = 'Custom';
+        if(touchErrors){
+          setQrTemplateNote('');
+          if(errEl) errEl.textContent = 'Enter some text to encode.';
+          setError('qr-text-field', actionAttempted || raw.length > 0);
+        }
         markInvalid(touchErrors, raw.length > 0, raw.trim() === '');
         return null;
       }
+      const intent = interpretCustomPayload(val);
+      if(intent && intent.error){
+        qrLabelKind = 'Custom';
+        if(touchErrors){
+          setQrTemplateNote(intent.error, true);
+          if(errEl) errEl.textContent = intent.error;
+          setError('qr-text-field', true);
+        }
+        markInvalid(touchErrors, true, false);
+        return null;
+      }
+      if(intent && intent.code){
+        qrLabelKind = intent.kind;
+        if(touchErrors){
+          applyIntentToForms(intent);
+          setQrTemplateNote(intent.kind + ' template · ' + intent.code);
+          if(errEl) errEl.textContent = 'Enter some text to encode.';
+          setError('qr-text-field', false);
+          lastIssue = 'ready';
+          actionAttempted = false;
+        }
+        return intent.code;
+      }
+      qrLabelKind = 'Custom';
       if(touchErrors){
+        setQrTemplateNote('');
+        if(errEl) errEl.textContent = 'Enter some text to encode.';
+        setError('qr-text-field', false);
         lastIssue = 'ready';
         actionAttempted = false;
       }
@@ -622,7 +954,7 @@
     statusLine.classList.toggle('warn', kind === 'warn');
     const kicker = document.getElementById('liveCodeKicker');
     const live = document.getElementById('liveCodeValue');
-    if(kicker) kicker.textContent = typeLabels[activeTab] || '';
+    if(kicker) kicker.textContent = currentLabelKind();
     if(live){
       live.textContent = kind === 'ok' ? tagCode.textContent : text;
       live.classList.toggle('is-ready', kind === 'ok');
@@ -642,6 +974,13 @@
       else paintStatus('Enter a value to build a label', 'idle');
     }
     updateEncoderChrome(code);
+    if(activeTab === 'qr'){
+      const typeLabel = document.getElementById('typeLabel');
+      const tagEyebrow = document.getElementById('tagEyebrow');
+      const label = currentLabelKind();
+      if(typeLabel) typeLabel.textContent = label;
+      if(tagEyebrow) tagEyebrow.textContent = label;
+    }
     renderBinSyntax();
     renderCartSyntax();
     renderCartBinSyntax();
@@ -1532,6 +1871,86 @@
   });
 
   // ---- composite canvas for PNG download ----
+  function isMobileLabel(){
+    return window.matchMedia && window.matchMedia('(max-width:960px)').matches;
+  }
+
+  function drawLabelTicks(ctx, centerX, top, count){
+    const gap = 3;
+    const barW = 3;
+    const total = count * barW + (count - 1) * gap;
+    let x = centerX - total / 2;
+    ctx.fillStyle = '#1E1E1E';
+    for(let i = 0; i < count; i++){
+      const h = (i % 5 === 0) ? 28 : 16;
+      ctx.fillRect(x, top + (28 - h), barW, h);
+      x += barW + gap;
+    }
+  }
+
+  function drawMobileTagCanvas(ctx, out, qrCanvas, code){
+    ctx.fillStyle = '#FBF7E9';
+    ctx.fillRect(0, 0, out.width, out.height);
+
+    const kind = currentLabelKind().toUpperCase();
+    ctx.font = '600 16px Oswald, sans-serif';
+    const badgePadX = 14;
+    const badgeW = Math.max(72, ctx.measureText(kind).width + badgePadX * 2);
+    const badgeH = 28;
+    const badgeX = (out.width - badgeW) / 2;
+    const badgeY = 28;
+    ctx.fillStyle = '#FFD700';
+    ctx.beginPath();
+    if(ctx.roundRect) ctx.roundRect(badgeX, badgeY, badgeW, badgeH, 6);
+    else ctx.rect(badgeX, badgeY, badgeW, badgeH);
+    ctx.fill();
+    ctx.fillStyle = '#161616';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(kind, out.width / 2, badgeY + badgeH / 2 + 1);
+    ctx.textBaseline = 'alphabetic';
+
+    if(qrCanvas){
+      ctx.drawImage(qrCanvas, (out.width - 260) / 2, 76, 260, 260);
+    }
+
+    ctx.fillStyle = '#1E1E1E';
+    ctx.font = '700 22px "IBM Plex Mono", monospace';
+    wrapText(ctx, code, out.width / 2, 372, 400, 26);
+    drawLabelTicks(ctx, out.width / 2, 430, 24);
+  }
+
+  function drawDesktopTagCanvas(ctx, out, qrCanvas, code){
+    ctx.fillStyle = '#FBF7E9';
+    ctx.fillRect(0,0,out.width,out.height);
+    ctx.setLineDash([8,6]);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#1E1E1E';
+    ctx.strokeRect(10,10,out.width-20,out.height-20);
+    ctx.setLineDash([]);
+
+    ctx.beginPath();
+    ctx.arc(34,34,10,0,Math.PI*2);
+    ctx.fillStyle = '#3A3F46';
+    ctx.fill();
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#FBF7E9';
+    ctx.stroke();
+
+    ctx.fillStyle = '#B8410E';
+    ctx.font = '600 16px Oswald, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(currentLabelKind().toUpperCase(), out.width/2, 55);
+
+    if(qrCanvas){
+      ctx.drawImage(qrCanvas, (out.width-260)/2, 75, 260, 260);
+    }
+
+    ctx.fillStyle = '#1E1E1E';
+    ctx.font = '600 22px "IBM Plex Mono", monospace';
+    wrapText(ctx, code, out.width/2, 380, 360, 26);
+  }
+
   function buildTagCanvas(code, callback){
     const tmp = document.createElement('div');
     tmp.style.position='fixed'; tmp.style.left='-9999px';
@@ -1541,37 +1960,12 @@
     setTimeout(()=>{
       const qrCanvas = tmp.querySelector('canvas');
       const out = document.createElement('canvas');
-      out.width = 420; out.height = 540;
+      const mobile = isMobileLabel();
+      out.width = mobile ? 460 : 420;
+      out.height = mobile ? 508 : 540;
       const ctx = out.getContext('2d');
-
-      ctx.fillStyle = '#FBF7E9';
-      ctx.fillRect(0,0,out.width,out.height);
-      ctx.setLineDash([8,6]);
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#1E1E1E';
-      ctx.strokeRect(10,10,out.width-20,out.height-20);
-      ctx.setLineDash([]);
-
-      ctx.beginPath();
-      ctx.arc(34,34,10,0,Math.PI*2);
-      ctx.fillStyle = '#3A3F46';
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = '#FBF7E9';
-      ctx.stroke();
-
-      ctx.fillStyle = '#B8410E';
-      ctx.font = '600 16px Oswald, sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(typeLabels[activeTab].toUpperCase(), out.width/2, 55);
-
-      if(qrCanvas){
-        ctx.drawImage(qrCanvas, (out.width-260)/2, 75, 260, 260);
-      }
-
-      ctx.fillStyle = '#1E1E1E';
-      ctx.font = '600 22px "IBM Plex Mono", monospace';
-      wrapText(ctx, code, out.width/2, 380, 360, 26);
+      if(mobile) drawMobileTagCanvas(ctx, out, qrCanvas, code);
+      else drawDesktopTagCanvas(ctx, out, qrCanvas, code);
 
       document.body.removeChild(tmp);
       callback(out);
@@ -1579,17 +1973,48 @@
   }
 
   function wrapText(ctx, text, x, y, maxWidth, lineHeight){
-    const words = text.split('-');
-    let line = '';
+    const words = String(text).trim().split(/\s+/).filter(Boolean);
     const lines = [];
-    words.forEach((w,i)=>{
-      const test = line ? line + '-' + w : w;
-      if(ctx.measureText(test).width > maxWidth && line){
-        lines.push(line);
-        line = w;
-      } else {
-        line = test;
+    let line = '';
+
+    function fits(candidate){
+      return ctx.measureText(candidate).width <= maxWidth;
+    }
+
+    function pushToken(token){
+      const next = line ? line + (line.endsWith('-') ? '' : ' ') + token : token;
+      if(!line || fits(next)){
+        line = next;
+        return;
       }
+      lines.push(line);
+      line = token;
+    }
+
+    words.forEach((word)=>{
+      if(fits(word) || word.indexOf('-') === -1){
+        if(!fits(word) && word.length > 1){
+          if(line){ lines.push(line); line = ''; }
+          let chunk = '';
+          word.split('').forEach((ch)=>{
+            const test = chunk + ch;
+            if(chunk && !fits(test)){
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk = test;
+            }
+          });
+          line = chunk;
+          return;
+        }
+        pushToken(word);
+        return;
+      }
+      const parts = word.split('-');
+      parts.forEach((part, i)=>{
+        pushToken(i < parts.length - 1 ? part + '-' : part);
+      });
     });
     if(line) lines.push(line);
     const startY = y - ((lines.length-1)*lineHeight)/2;
@@ -1669,12 +2094,24 @@
     sheet.forEach(item=>{
       const cell = document.createElement('div');
       cell.className = 'print-tag';
+      const eyebrow = document.createElement('div');
+      eyebrow.className = 'eyebrow';
+      eyebrow.textContent = typeLabels[item.type] || currentLabelKind();
+      cell.appendChild(eyebrow);
       const holder = document.createElement('div');
       cell.appendChild(holder);
       const codeEl = document.createElement('div');
       codeEl.className = 'code';
       codeEl.textContent = item.code;
       cell.appendChild(codeEl);
+      const ticks = document.createElement('div');
+      ticks.className = 'ticks';
+      for(let i=0;i<24;i++){
+        const d = document.createElement('div');
+        d.style.height = ((i % 5 === 0) ? 14 : 8) + 'px';
+        ticks.appendChild(d);
+      }
+      cell.appendChild(ticks);
       printSheetEl.appendChild(cell);
       renderQR(holder, item.code, 110);
     });
@@ -1720,8 +2157,460 @@
 
   const clearPayloadBtn = document.getElementById('clearPayloadBtn');
   if(clearPayloadBtn){
-    clearPayloadBtn.addEventListener('click', ()=> setPayload(''));
+    clearPayloadBtn.addEventListener('click', ()=>{
+      setPayload('');
+      clearVoiceClip();
+    });
   }
+
+  const VOICE_MIN_MS = 400;
+  const VOICE_MAX_MS = 20000;
+  const VOICE_BAR_COUNT = 16;
+  let voiceHolding = false;
+  let voiceStarting = false;
+  let voiceFinishing = false;
+  let voiceStartedAt = 0;
+  let voiceStream = null;
+  let voiceRecorder = null;
+  let voiceChunks = [];
+  let voiceTimer = null;
+  let voiceMaxTimer = null;
+  let voiceRaf = 0;
+  let voiceAudioCtx = null;
+  let voiceAnalyser = null;
+  let voiceSpeech = null;
+  let voiceFinalText = '';
+  let voiceLiveText = '';
+  let voiceClipUrl = '';
+  let voiceMimeType = '';
+
+  function voiceEls(){
+    return {
+      composer: document.getElementById('payloadComposer'),
+      wrap: document.getElementById('payloadWrap'),
+      mic: document.getElementById('voiceMicBtn'),
+      hud: document.getElementById('voiceHud'),
+      time: document.getElementById('voiceHudTime'),
+      bars: document.getElementById('voiceHudBars'),
+      copy: document.getElementById('voiceHudCopy'),
+      status: document.getElementById('voiceStatus'),
+      clip: document.getElementById('voiceClip'),
+      clipPlay: document.getElementById('voiceClipPlay'),
+      clipMeta: document.getElementById('voiceClipMeta'),
+      clipAudio: document.getElementById('voiceClipAudio')
+    };
+  }
+
+  function setVoiceStatus(text, isError){
+    const status = document.getElementById('voiceStatus');
+    if(!status) return;
+    if(!text){
+      status.hidden = true;
+      status.textContent = '';
+      status.classList.remove('is-error');
+      return;
+    }
+    status.hidden = false;
+    status.textContent = text;
+    status.classList.toggle('is-error', !!isError);
+  }
+
+  function formatVoiceTime(ms){
+    const total = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(total / 60);
+    const s = String(total % 60).padStart(2, '0');
+    return m + ':' + s;
+  }
+
+  function pickVoiceMimeType(){
+    if(!window.MediaRecorder || !MediaRecorder.isTypeSupported) return '';
+    const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/ogg'];
+    for(let i=0;i<types.length;i++){
+      if(MediaRecorder.isTypeSupported(types[i])) return types[i];
+    }
+    return '';
+  }
+
+  function ensureVoiceBars(){
+    const bars = document.getElementById('voiceHudBars');
+    if(!bars || bars.childElementCount) return;
+    for(let i=0;i<VOICE_BAR_COUNT;i++){
+      bars.appendChild(document.createElement('i'));
+    }
+  }
+
+  function paintVoiceBars(level){
+    const bars = document.getElementById('voiceHudBars');
+    if(!bars) return;
+    const nodes = bars.children;
+    const amp = Math.max(0.12, Math.min(1, level));
+    for(let i=0;i<nodes.length;i++){
+      const wave = 0.35 + 0.65 * Math.abs(Math.sin((Date.now() / 90) + i * 0.55));
+      const h = 5 + Math.round(16 * amp * wave);
+      nodes[i].style.height = h + 'px';
+    }
+  }
+
+  function stopVoiceMeter(){
+    if(voiceRaf){
+      cancelAnimationFrame(voiceRaf);
+      voiceRaf = 0;
+    }
+    if(voiceAudioCtx){
+      try { voiceAudioCtx.close(); } catch(_) {}
+      voiceAudioCtx = null;
+    }
+    voiceAnalyser = null;
+  }
+
+  function startVoiceMeter(stream){
+    stopVoiceMeter();
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if(!Ctx) return;
+    try{
+      voiceAudioCtx = new Ctx();
+      const source = voiceAudioCtx.createMediaStreamSource(stream);
+      voiceAnalyser = voiceAudioCtx.createAnalyser();
+      voiceAnalyser.fftSize = 64;
+      source.connect(voiceAnalyser);
+      const data = new Uint8Array(voiceAnalyser.frequencyBinCount);
+      const tick = function(){
+        if(!voiceAnalyser) return;
+        voiceAnalyser.getByteFrequencyData(data);
+        let sum = 0;
+        for(let i=0;i<data.length;i++) sum += data[i];
+        paintVoiceBars(sum / (data.length * 180));
+        voiceRaf = requestAnimationFrame(tick);
+      };
+      tick();
+    }catch(_){}
+  }
+
+  function stopVoiceTracks(){
+    if(voiceStream){
+      voiceStream.getTracks().forEach(function(track){ track.stop(); });
+      voiceStream = null;
+    }
+  }
+
+  function stopVoiceSpeech(){
+    if(!voiceSpeech) return;
+    const rec = voiceSpeech;
+    voiceSpeech = null;
+    try { rec.onend = null; rec.stop(); } catch(_) {}
+  }
+
+  function startVoiceSpeech(){
+    const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!Ctor) return;
+    try{
+      const rec = new Ctor();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = navigator.language || 'en-US';
+      rec.onresult = function(event){
+        let interim = '';
+        for(let i=event.resultIndex;i<event.results.length;i++){
+          const piece = (event.results[i][0] && event.results[i][0].transcript) || '';
+          if(event.results[i].isFinal){
+            voiceFinalText = (voiceFinalText + ' ' + piece).replace(/\s+/g, ' ').trim();
+          } else {
+            interim += piece;
+          }
+        }
+        voiceLiveText = (voiceFinalText + ' ' + interim).replace(/\s+/g, ' ').trim();
+        const copy = document.getElementById('voiceHudCopy');
+        if(copy) copy.textContent = voiceLiveText || 'Release to generate QR';
+      };
+      rec.onerror = function(){};
+      rec.onend = function(){
+        if(voiceHolding && voiceSpeech === rec){
+          try { rec.start(); } catch(_) {}
+        }
+      };
+      rec.start();
+      voiceSpeech = rec;
+    }catch(_){
+      voiceSpeech = null;
+    }
+  }
+
+  function waitForSpeechEnd(){
+    return new Promise(function(resolve){
+      const rec = voiceSpeech;
+      if(!rec){
+        resolve();
+        return;
+      }
+      let done = false;
+      const finish = function(){
+        if(done) return;
+        done = true;
+        resolve();
+      };
+      rec.onend = finish;
+      try { rec.stop(); } catch(_) { finish(); }
+      setTimeout(finish, 900);
+    }).then(function(){
+      voiceSpeech = null;
+    });
+  }
+
+  function setVoiceUi(recording){
+    const els = voiceEls();
+    if(els.composer) els.composer.classList.toggle('is-recording', recording);
+    if(els.mic){
+      els.mic.classList.toggle('is-recording', recording);
+      els.mic.setAttribute('aria-pressed', recording ? 'true' : 'false');
+    }
+    if(els.hud) els.hud.hidden = !recording;
+    if(els.wrap) els.wrap.hidden = recording;
+    if(els.clip && recording) els.clip.hidden = true;
+    if(els.clip && !recording && voiceClipUrl) els.clip.hidden = false;
+    if(recording){
+      ensureVoiceBars();
+      if(els.time) els.time.textContent = '0:00';
+      if(els.copy) els.copy.textContent = 'Release to generate QR';
+    }
+  }
+
+  function clearVoiceClip(){
+    const els = voiceEls();
+    if(els.clipAudio){
+      try { els.clipAudio.pause(); } catch(_) {}
+      els.clipAudio.removeAttribute('src');
+      els.clipAudio.load();
+    }
+    if(voiceClipUrl){
+      URL.revokeObjectURL(voiceClipUrl);
+      voiceClipUrl = '';
+    }
+    if(els.clip) els.clip.hidden = true;
+    const playIcon = els.clipPlay && els.clipPlay.querySelector('.voice-clip-play-icon');
+    const pauseIcon = els.clipPlay && els.clipPlay.querySelector('.voice-clip-pause-icon');
+    if(playIcon) playIcon.hidden = false;
+    if(pauseIcon) pauseIcon.hidden = true;
+  }
+
+  function showVoiceClip(blob, durationMs){
+    const els = voiceEls();
+    if(!els.clip || !els.clipAudio || !blob) return;
+    clearVoiceClip();
+    voiceClipUrl = URL.createObjectURL(blob);
+    els.clipAudio.src = voiceClipUrl;
+    if(els.clipMeta) els.clipMeta.textContent = 'Voice note · ' + formatVoiceTime(durationMs);
+    els.clip.hidden = false;
+  }
+
+  function resetVoiceSession(){
+    voiceHolding = false;
+    voiceStarting = false;
+    voiceFinishing = false;
+    if(voiceTimer){ clearInterval(voiceTimer); voiceTimer = null; }
+    if(voiceMaxTimer){ clearTimeout(voiceMaxTimer); voiceMaxTimer = null; }
+    stopVoiceMeter();
+    stopVoiceSpeech();
+    if(voiceRecorder && voiceRecorder.state !== 'inactive'){
+      try { voiceRecorder.stop(); } catch(_) {}
+    }
+    voiceRecorder = null;
+    voiceChunks = [];
+    stopVoiceTracks();
+    setVoiceUi(false);
+  }
+
+  function cancelVoiceRecord(){
+    if(!voiceHolding && !voiceStarting && !voiceRecorder) return;
+    resetVoiceSession();
+    setVoiceStatus('');
+  }
+
+  async function startVoiceRecord(){
+    if(voiceHolding || voiceStarting || voiceFinishing) return;
+    if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder){
+      setVoiceStatus('This browser cannot record audio. Type the payload instead.', true);
+      return;
+    }
+    voiceHolding = true;
+    voiceStarting = true;
+    voiceFinalText = '';
+    voiceLiveText = '';
+    setVoiceStatus('');
+    setVoiceUi(true);
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true }
+      });
+      if(!voiceHolding){
+        stream.getTracks().forEach(function(track){ track.stop(); });
+        voiceStarting = false;
+        setVoiceUi(false);
+        setVoiceStatus('Hold the mic to record.', false);
+        return;
+      }
+      voiceStream = stream;
+      voiceMimeType = pickVoiceMimeType();
+      voiceChunks = [];
+      voiceRecorder = voiceMimeType ? new MediaRecorder(stream, { mimeType: voiceMimeType }) : new MediaRecorder(stream);
+      voiceRecorder.ondataavailable = function(event){
+        if(event.data && event.data.size) voiceChunks.push(event.data);
+      };
+      voiceRecorder.start();
+      voiceStartedAt = Date.now();
+      startVoiceMeter(stream);
+      startVoiceSpeech();
+      voiceTimer = setInterval(function(){
+        const timeEl = document.getElementById('voiceHudTime');
+        if(timeEl) timeEl.textContent = formatVoiceTime(Date.now() - voiceStartedAt);
+      }, 200);
+      voiceMaxTimer = setTimeout(function(){
+        finishVoiceRecord();
+      }, VOICE_MAX_MS);
+      voiceStarting = false;
+    }catch(err){
+      resetVoiceSession();
+      const name = err && err.name;
+      if(name === 'NotAllowedError' || name === 'SecurityError'){
+        setVoiceStatus('Microphone permission was blocked. Allow the mic, then hold to record.', true);
+      } else if(name === 'NotFoundError'){
+        setVoiceStatus('No microphone was found on this device.', true);
+      } else {
+        setVoiceStatus('Could not start recording. Type the payload instead.', true);
+      }
+    }
+  }
+
+  function collectRecorderBlob(){
+    return new Promise(function(resolve){
+      const recorder = voiceRecorder;
+      if(!recorder || recorder.state === 'inactive'){
+        resolve(voiceChunks.length ? new Blob(voiceChunks, { type: voiceMimeType || 'audio/webm' }) : null);
+        return;
+      }
+      recorder.onstop = function(){
+        resolve(voiceChunks.length ? new Blob(voiceChunks, { type: recorder.mimeType || voiceMimeType || 'audio/webm' }) : null);
+      };
+      try { recorder.stop(); } catch(_) {
+        resolve(voiceChunks.length ? new Blob(voiceChunks, { type: voiceMimeType || 'audio/webm' }) : null);
+      }
+    });
+  }
+
+  async function finishVoiceRecord(){
+    if(voiceFinishing) return;
+    if(!voiceHolding && !voiceStarting) return;
+    const started = voiceStartedAt;
+    const wasStarting = voiceStarting && !voiceRecorder;
+    voiceHolding = false;
+    if(wasStarting){
+      setVoiceUi(false);
+      return;
+    }
+    if(!voiceRecorder){
+      resetVoiceSession();
+      return;
+    }
+    voiceFinishing = true;
+    if(voiceTimer){ clearInterval(voiceTimer); voiceTimer = null; }
+    if(voiceMaxTimer){ clearTimeout(voiceMaxTimer); voiceMaxTimer = null; }
+    const durationMs = Date.now() - started;
+    stopVoiceMeter();
+    const speechWait = waitForSpeechEnd();
+    const blob = await collectRecorderBlob();
+    await speechWait;
+    stopVoiceTracks();
+    voiceRecorder = null;
+    voiceChunks = [];
+    setVoiceUi(false);
+    voiceFinishing = false;
+
+    if(durationMs < VOICE_MIN_MS){
+      setVoiceStatus('Hold the mic to record.', false);
+      return;
+    }
+
+    if(blob) showVoiceClip(blob, durationMs);
+
+    const spoken = (voiceFinalText || voiceLiveText).replace(/\s+/g, ' ').trim().slice(0, 256);
+    if(spoken){
+      setPayload(spoken);
+      const intent = interpretCustomPayload(spoken);
+      if(intent && intent.code){
+        setVoiceStatus(intent.kind + ' QR generated from your recording.');
+      } else if(intent && intent.error){
+        setVoiceStatus(intent.error, true);
+      } else {
+        setVoiceStatus('QR generated from your recording.');
+      }
+      return;
+    }
+
+    if(!(window.SpeechRecognition || window.webkitSpeechRecognition)){
+      setVoiceStatus('Recording saved, but this browser cannot turn speech into text. Type the payload to generate the QR.', true);
+      return;
+    }
+    setVoiceStatus('Could not hear any words. Hold the mic and speak, then release.', true);
+  }
+
+  (function bindVoiceQr(){
+    const mic = document.getElementById('voiceMicBtn');
+    if(!mic) return;
+    ensureVoiceBars();
+
+    mic.addEventListener('pointerdown', function(event){
+      if(event.button != null && event.button !== 0) return;
+      event.preventDefault();
+      try { mic.setPointerCapture(event.pointerId); } catch(_) {}
+      startVoiceRecord();
+    });
+    mic.addEventListener('pointerup', function(event){
+      event.preventDefault();
+      finishVoiceRecord();
+    });
+    mic.addEventListener('pointercancel', function(){
+      finishVoiceRecord();
+    });
+    mic.addEventListener('contextmenu', function(event){
+      event.preventDefault();
+    });
+    mic.addEventListener('keydown', function(event){
+      if(event.key !== ' ' && event.key !== 'Enter') return;
+      if(event.repeat) return;
+      event.preventDefault();
+      startVoiceRecord();
+    });
+    mic.addEventListener('keyup', function(event){
+      if(event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault();
+      finishVoiceRecord();
+    });
+
+    const clipPlay = document.getElementById('voiceClipPlay');
+    const clipAudio = document.getElementById('voiceClipAudio');
+    if(clipPlay && clipAudio){
+      const playIcon = clipPlay.querySelector('.voice-clip-play-icon');
+      const pauseIcon = clipPlay.querySelector('.voice-clip-pause-icon');
+      clipPlay.addEventListener('click', function(){
+        if(clipAudio.paused){
+          clipAudio.play().catch(function(){});
+        } else {
+          clipAudio.pause();
+        }
+      });
+      clipAudio.addEventListener('play', function(){
+        if(playIcon) playIcon.hidden = true;
+        if(pauseIcon) pauseIcon.hidden = false;
+      });
+      clipAudio.addEventListener('pause', function(){
+        if(playIcon) playIcon.hidden = false;
+        if(pauseIcon) pauseIcon.hidden = true;
+      });
+      clipAudio.addEventListener('ended', function(){
+        if(playIcon) playIcon.hidden = false;
+        if(pauseIcon) pauseIcon.hidden = true;
+      });
+    }
+  })();
 
   function selectGroupValue(id, value){
     const group = document.getElementById(id);
@@ -1737,6 +2626,8 @@
     clearDraftBtn.addEventListener('click', ()=>{
       if(activeTab === 'qr'){
         setPayload('');
+        clearVoiceClip();
+        setVoiceStatus('');
         return;
       }
       if(activeTab === 'bin'){
