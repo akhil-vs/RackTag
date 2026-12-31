@@ -36,8 +36,6 @@ Plans: **free** (500 labels/mo), **pilot** (10k, manual), **pro** (unlimited via
 
 Label templates are loaded from `/api/org/config` and enforced server-side via `/api/usage/check`.
 
-Named print sheets can be saved on this device and opened later from the print sheet panel. Saving or opening a sheet does not change the current label tab or field selection.
-
 ### Stored events
 
 | Event | When |

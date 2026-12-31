@@ -370,7 +370,6 @@
             </span>
           </h2>
           <div class="btn-row" style="margin:0;">
-            <button class="btn secondary" id="saveSheetBtn" type="button" disabled title="Add a label before saving">Save</button>
             <button class="btn secondary" id="clearSheetBtn" type="button">Clear</button>
             <button class="btn" id="printBtn" type="button" disabled title="Add a label before printing">
               <svg class="btn-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V4h10v4"/><path d="M6 17H4v-5h16v5h-2"/><rect x="7" y="13" width="10" height="7"/></svg>
@@ -379,29 +378,8 @@
             </button>
           </div>
         </div>
-        <div class="sheet-save" id="sheetSavePanel" hidden>
-          <label for="sheetSaveName" id="sheetSaveLabel">Sheet name</label>
-          <input type="text" id="sheetSaveName" maxlength="60" placeholder="e.g. Aisle 101 restock" autocomplete="off">
-          <p class="sheet-save-hint" id="sheetSaveHint" hidden></p>
-          <div class="btn-row">
-            <button class="btn secondary" id="sheetSaveCancel" type="button">Cancel</button>
-            <button class="btn" id="sheetSaveConfirm" type="button">Save sheet</button>
-          </div>
-        </div>
-        <div class="sheet-confirm" id="sheetConfirm" hidden>
-          <p id="sheetConfirmText"></p>
-          <div class="btn-row">
-            <button class="btn secondary" id="sheetConfirmCancel" type="button">Cancel</button>
-            <button class="btn" id="sheetConfirmOk" type="button">Confirm</button>
-          </div>
-        </div>
         <div class="sheet-grid" id="sheetGrid">
           <div class="sheet-empty" id="sheetEmpty">No labels yet. Build one and add it to the print queue.</div>
-        </div>
-        <div class="saved-sheets" id="savedSheets">
-          <h3 class="saved-sheets-title">Saved sheets</h3>
-          <div class="saved-sheets-empty" id="savedSheetsEmpty">No saved sheets yet. Save the current print sheet to reuse it later.</div>
-          <div class="saved-sheets-list" id="savedSheetsList"></div>
         </div>
       </div>
     </div>
