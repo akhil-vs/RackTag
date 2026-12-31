@@ -1,6 +1,6 @@
 # RackTag
 
-Warehouse QR label generator deployed on Vercel with optional enterprise B2B features: organizations, billing, audit export, API, and SSO.
+Warehouse QR label generator deployed on Vercel with optional enterprise B2B features: organizations, billing, audit export, API, and SSO. Scan tab Speak mode turns a spoken payload or warehouse phrase into a QR label.
 
 ## Usage analytics (database)
 
@@ -43,6 +43,8 @@ Label templates are loaded from `/api/org/config` and enforced server-side via `
 | `camera_start` | Camera opened (barcode or text mode) |
 | `scan_barcode` | Barcode decoded or selected |
 | `scan_text` | OCR word selected |
+| `mic_start` | Microphone opened in Speak mode |
+| `speech_result` | Spoken phrase captured and turned into a label payload |
 | `download_png` | Label PNG downloaded |
 | `add_to_sheet` | Label added to print sheet |
 | `print_sheet` | Print sheet printed |

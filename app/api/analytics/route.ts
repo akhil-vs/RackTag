@@ -15,6 +15,8 @@ const ALLOWED_EVENTS = new Set([
   "camera_start",
   "scan_barcode",
   "scan_text",
+  "mic_start",
+  "speech_result",
   "download_png",
   "add_to_sheet",
   "print_sheet",
