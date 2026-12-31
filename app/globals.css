@@ -2666,8 +2666,8 @@
       width:100%;
     }
     body.tab-cartbin .preview-col{ display:contents; }
-    body.tab-cartbin .preview-card{ order:0; }
-    body.tab-cartbin .panel-form{ order:1; }
+    body.tab-cartbin .panel-form{ order:0; }
+    body.tab-cartbin .preview-card{ order:1; }
     body.tab-cartbin .panel-sheet{ order:2; }
     body.tab-cartbin .preview-head,
     body.tab-cartbin .status-line{ display:none !important; }
@@ -2846,15 +2846,6 @@
   }
 
   @media (min-width:700px) and (max-width:960px){
-    body.tab-cartbin .grid{
-      display:grid;
-      grid-template-columns:minmax(0, 0.9fr) minmax(0, 1.1fr);
-      align-items:start;
-      gap:12px;
-    }
-    body.tab-cartbin .preview-card{ grid-column:1; grid-row:1; }
-    body.tab-cartbin .panel-form{ grid-column:2; grid-row:1 / span 2; }
-    body.tab-cartbin .panel-sheet{ grid-column:1; grid-row:2; }
     body.tab-cartbin .cart-map{
       grid-template-columns:repeat(4, minmax(0, 1fr));
     }
