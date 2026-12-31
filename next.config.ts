@@ -35,7 +35,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async redirects() {
     return [
-      { source: "/", destination: "/racktag.html", permanent: false },
+      { source: "/racktag.html", destination: "/", permanent: true },
+      { source: "/racktag.html/", destination: "/", permanent: true },
       { source: "/login", destination: "/", permanent: false },
     ];
   },
