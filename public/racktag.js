@@ -48,16 +48,25 @@
   function buildCartMap(id, onPick){
     const root = document.getElementById(id);
     if(!root) return;
-    cartMapBins().forEach(function(bin){
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'cart-bin';
-      btn.dataset.level = bin.level;
-      btn.dataset.slot = bin.slot;
-      btn.textContent = bin.label;
-      btn.setAttribute('aria-pressed', 'false');
-      btn.addEventListener('click', function(){ onPick(bin); });
-      root.appendChild(btn);
+    CART_MAP_LEVELS.forEach(function(level){
+      const rowLabel = document.createElement('div');
+      rowLabel.className = 'cart-row-label';
+      rowLabel.dataset.level = level;
+      rowLabel.textContent = level;
+      rowLabel.setAttribute('aria-hidden', 'true');
+      root.appendChild(rowLabel);
+      CART_MAP_SLOTS.forEach(function(slot){
+        const bin = { level: level, slot: slot, label: level + '-' + slot };
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cart-bin';
+        btn.dataset.level = bin.level;
+        btn.dataset.slot = bin.slot;
+        btn.textContent = bin.label;
+        btn.setAttribute('aria-pressed', 'false');
+        btn.addEventListener('click', function(){ onPick(bin); });
+        root.appendChild(btn);
+      });
     });
   }
 
@@ -75,6 +84,9 @@
       btn.hidden = !onLevel;
       btn.classList.toggle('selected', on);
       btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    root.querySelectorAll('.cart-row-label').forEach(function(label){
+      label.hidden = mobile;
     });
   }
 
@@ -137,6 +149,23 @@
 
     const mapLabel = document.getElementById('cartbinMapLabel');
     if(mapLabel) mapLabel.textContent = level + '-' + slot;
+    const mapMeta = document.getElementById('cartbinMapMeta');
+    if(mapMeta) mapMeta.textContent = CART_MAP_LEVELS.length + ' shelves × ' + CART_MAP_SLOTS.length + ' slots';
+    paintCartPresets();
+  }
+
+  function paintCartPresets(){
+    const input = document.getElementById('cartbin-xxx');
+    const root = document.getElementById('cartbinPresets');
+    if(!input || !root) return;
+    const current = parseInt(input.value, 10);
+    const bounds = getTemplates().cartbin.validation.xxx;
+    root.querySelectorAll('.cartbin-preset').forEach(function(btn){
+      const value = parseInt(btn.dataset.cart, 10);
+      const inRange = Number.isInteger(value) && value >= bounds.min && value <= bounds.max;
+      btn.hidden = !inRange;
+      btn.classList.toggle('selected', inRange && value === current);
+    });
   }
 
   buildCartMap('cartbin-map', function(bin){
@@ -145,6 +174,17 @@
     refresh();
   });
   buildCartLevelTabs();
+  const cartbinPresets = document.getElementById('cartbinPresets');
+  if(cartbinPresets){
+    cartbinPresets.addEventListener('click', function(event){
+      const btn = event.target.closest('.cartbin-preset');
+      if(!btn) return;
+      const input = document.getElementById('cartbin-xxx');
+      if(!input) return;
+      input.value = String(btn.dataset.cart);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
   if(window.matchMedia){
     window.matchMedia('(max-width:960px)').addEventListener('change', function(){
       try { refresh(); } catch(err) { console.error('RackTag refresh failed', err); }
@@ -180,11 +220,12 @@
     if(meta) meta.setAttribute('content', THEME_META_COLORS[resolved]);
     const sel = document.getElementById('themeSelect');
     if(sel && sel.value !== pref) sel.value = pref;
-    const toggle = document.getElementById('themeToggle');
-    if(toggle){
+    ['themeToggle', 'themeToggleDesktop'].forEach(function(id){
+      const toggle = document.getElementById(id);
+      if(!toggle) return;
       toggle.classList.toggle('is-light', resolved === 'light');
       toggle.setAttribute('aria-label', resolved === 'light' ? 'Switch to dark theme' : 'Switch to light theme');
-    }
+    });
   }
 
   function initTheme(){
@@ -938,10 +979,63 @@
     if(clearBtn) clearBtn.hidden = qrText.value.length === 0;
   }
 
+  function padMeta(value){
+    const raw = String(value == null ? '' : value);
+    return /^\d+$/.test(raw) ? raw.padStart(2, '0') : raw;
+  }
+
+  function setTagMeta(visible, aLabel, aValue, bLabel, bValue, cLabel, cValue){
+    const root = document.getElementById('tagMeta');
+    if(!root) return;
+    root.hidden = !visible;
+    const pairs = [
+      ['tagMetaALabel', aLabel, 'tagMetaA', aValue],
+      ['tagMetaBLabel', bLabel, 'tagMetaB', bValue],
+      ['tagMetaCLabel', cLabel, 'tagMetaC', cValue]
+    ];
+    pairs.forEach(function(pair){
+      const label = document.getElementById(pair[0]);
+      const value = document.getElementById(pair[2]);
+      if(label) label.textContent = pair[1] || '';
+      if(value) value.textContent = pair[3] || '—';
+      const cell = label && label.parentElement;
+      if(cell) cell.hidden = !pair[1];
+    });
+  }
+
+  function updateTagMeta(){
+    if(activeTab === 'cartbin'){
+      const cart = document.getElementById('cartbin-xxx');
+      const y = document.getElementById('cartbin-y');
+      const z = document.getElementById('cartbin-z');
+      setTagMeta(true, 'Cart', padMeta(cart && cart.value), 'Shelf', y && y.dataset.value, 'Slot', padMeta(z && z.dataset.value));
+      return;
+    }
+    if(activeTab === 'bin'){
+      const aisle = document.getElementById('bin-xxx');
+      const y = document.getElementById('bin-y');
+      const bin = document.getElementById('bin-zzzz');
+      setTagMeta(true, 'Aisle', aisle && aisle.value, 'Level', y && y.dataset.value, 'Bin', bin && bin.value);
+      return;
+    }
+    if(activeTab === 'cart'){
+      const cart = document.getElementById('cart-xxx');
+      setTagMeta(true, 'Cart', padMeta(cart && cart.value), '', '', '', '');
+      return;
+    }
+    setTagMeta(false);
+  }
+
   function paintStatus(text, kind){
     statusLine.textContent = text;
     statusLine.classList.toggle('ok', kind === 'ok');
     statusLine.classList.toggle('warn', kind === 'warn');
+    const previewKicker = document.getElementById('previewKicker');
+    if(previewKicker){
+      previewKicker.textContent = text;
+      previewKicker.classList.toggle('ok', kind === 'ok');
+      previewKicker.classList.toggle('warn', kind === 'warn');
+    }
     const kicker = document.getElementById('liveCodeKicker');
     const live = document.getElementById('liveCodeValue');
     if(kicker) kicker.textContent = currentLabelKind();
@@ -964,6 +1058,7 @@
       else paintStatus('Enter a value to build a label', 'idle');
     }
     updateEncoderChrome(code);
+    updateTagMeta();
     if(activeTab === 'qr'){
       const typeLabel = document.getElementById('typeLabel');
       const tagEyebrow = document.getElementById('tagEyebrow');
@@ -2048,6 +2143,10 @@
     sheet.forEach((item, idx)=>{
       const div = document.createElement('div');
       div.className = 'sheet-item' + (idx === sheet.length - 1 ? ' is-new' : '');
+      const typeChip = document.createElement('span');
+      typeChip.className = 'sheet-type';
+      typeChip.textContent = (typeLabels[item.type] || 'Label');
+      div.appendChild(typeChip);
       const top = document.createElement('div');
       top.className = 'sheet-chip-top';
       const index = document.createElement('span');
@@ -2642,15 +2741,16 @@
     });
   }
 
-  const themeToggle = document.getElementById('themeToggle');
-  if(themeToggle){
+  ['themeToggle', 'themeToggleDesktop'].forEach(function(id){
+    const themeToggle = document.getElementById(id);
+    if(!themeToggle) return;
     themeToggle.addEventListener('click', ()=>{
       const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
       const next = current === 'light' ? 'dark' : 'light';
       applyTheme(next);
       trackUsage('theme_change', { metadata: { theme: next } });
     });
-  }
+  });
 
   document.querySelectorAll('.step').forEach(btn=>{
     btn.addEventListener('click', ()=>{
