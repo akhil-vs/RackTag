@@ -2126,6 +2126,98 @@
   const sheetEmpty = document.getElementById('sheetEmpty');
   const sheetCount = document.getElementById('sheetCount');
   const printSheetEl = document.getElementById('printSheet');
+  let selectedSheetCode = null;
+
+  function escapeRegExp(value){
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
+  function matchPattern(pattern, code){
+    const keys = [];
+    const source = '^' + escapeRegExp(pattern).replace(/\\\{(\w+)\\\}/g, function(_, key){
+      keys.push(key);
+      return '(.+?)';
+    }) + '$';
+    const match = String(code || '').match(new RegExp(source));
+    if(!match) return null;
+    const values = {};
+    keys.forEach(function(key, index){ values[key] = match[index + 1]; });
+    return values;
+  }
+
+  function restoreBinCode(code){
+    const values = matchPattern(getTemplates().bin.pattern, code);
+    if(!values) return false;
+    const xxx = parseInt(values.xxx || values.aisle, 10);
+    const zzzz = parseInt(values.zzzz || values.bin, 10);
+    const y = values.y || values.level;
+    const bounds = getTemplates().bin.validation;
+    if(!Number.isInteger(xxx) || xxx < bounds.xxx.min || xxx > bounds.xxx.max) return false;
+    if(!Number.isInteger(zzzz) || zzzz < bounds.zzzz.min || zzzz > bounds.zzzz.max) return false;
+    if(!y) return false;
+    document.getElementById('bin-xxx').value = String(xxx);
+    document.getElementById('bin-zzzz').value = String(zzzz);
+    selectGroupValue('bin-y', y);
+    return true;
+  }
+
+  function restoreCartCode(code){
+    const values = matchPattern(getTemplates().cart.pattern, code);
+    if(!values) return false;
+    const xxx = parseInt(values.xxx || values.cart, 10);
+    const bounds = getTemplates().cart.validation;
+    if(!Number.isInteger(xxx) || xxx < bounds.xxx.min || xxx > bounds.xxx.max) return false;
+    document.getElementById('cart-xxx').value = String(xxx);
+    return true;
+  }
+
+  function restoreCartBinCode(code){
+    const values = matchPattern(getTemplates().cartbin.pattern, code);
+    if(!values) return false;
+    const xxx = parseInt(values.xxx || values.cart, 10);
+    const y = values.y || values.level;
+    const z = parseInt(values.z || values.slot, 10);
+    const bounds = getTemplates().cartbin.validation;
+    if(!Number.isInteger(xxx) || xxx < bounds.xxx.min || xxx > bounds.xxx.max) return false;
+    if(!y || !Number.isInteger(z)) return false;
+    document.getElementById('cartbin-xxx').value = String(xxx);
+    selectGroupValue('cartbin-y', y);
+    selectGroupValue('cartbin-z', String(z));
+    return true;
+  }
+
+  function loadSheetItem(item){
+    if(!item || !item.code) return;
+    const type = panels[item.type] ? item.type : 'qr';
+    let restored = false;
+    if(type === 'bin') restored = restoreBinCode(item.code);
+    else if(type === 'cart') restored = restoreCartCode(item.code);
+    else if(type === 'cartbin') restored = restoreCartBinCode(item.code);
+    else if(type === 'scan'){
+      if(item.code === PACK_STATION_QR){
+        applyScanMode('pack');
+        restored = true;
+      } else {
+        if(getScanMode() === 'speak' || getScanMode() === 'pack') applyScanMode('barcode');
+        const scanValue = document.getElementById('scan-value');
+        if(scanValue) scanValue.value = item.code;
+        restored = true;
+      }
+    } else if(type === 'qr'){
+      setPayload(item.code);
+      restored = true;
+    }
+    if(restored){
+      activateTab(type);
+      refresh();
+    } else {
+      activateTab('qr');
+      setPayload(item.code);
+    }
+    selectedSheetCode = item.code;
+    renderSheet();
+    paintStatus('Loaded ' + item.code + ' into the live label', 'ok');
+  }
 
   function renderSheet(){
     sheetGrid.innerHTML = '';
@@ -2136,13 +2228,28 @@
       printBtn.title = sheet.length === 0 ? 'Add a label before printing' : 'Print sheet';
     }
     if(sheet.length === 0){
+      selectedSheetCode = null;
       sheetGrid.appendChild(sheetEmpty);
       printSheetEl.innerHTML = '';
       return;
     }
     sheet.forEach((item, idx)=>{
       const div = document.createElement('div');
-      div.className = 'sheet-item' + (idx === sheet.length - 1 ? ' is-new' : '');
+      const selected = item.code === selectedSheetCode;
+      div.className = 'sheet-item' + (idx === sheet.length - 1 ? ' is-new' : '') + (selected ? ' is-selected' : '');
+      div.setAttribute('role', 'button');
+      div.tabIndex = 0;
+      div.setAttribute('aria-pressed', selected ? 'true' : 'false');
+      div.setAttribute('aria-label', 'Use ' + item.code + ' in the live label');
+      div.addEventListener('click', function(event){
+        if(event.target.closest('.remove')) return;
+        loadSheetItem(item);
+      });
+      div.addEventListener('keydown', function(event){
+        if(event.key !== 'Enter' && event.key !== ' ') return;
+        event.preventDefault();
+        loadSheetItem(item);
+      });
       const typeChip = document.createElement('span');
       typeChip.className = 'sheet-type';
       typeChip.textContent = (typeLabels[item.type] || 'Label');
@@ -2171,7 +2278,12 @@
       rm.type = 'button';
       rm.setAttribute('aria-label', 'Remove ' + item.code);
       rm.textContent = '×';
-      rm.addEventListener('click', ()=>{ sheet.splice(idx,1); renderSheet(); });
+      rm.addEventListener('click', function(event){
+        event.stopPropagation();
+        if(selectedSheetCode === item.code) selectedSheetCode = null;
+        sheet.splice(idx,1);
+        renderSheet();
+      });
       div.appendChild(rm);
       div.appendChild(codeEl);
       sheetGrid.appendChild(div);
@@ -2222,6 +2334,7 @@
 
   document.getElementById('clearSheetBtn').addEventListener('click', ()=>{
     sheet.length = 0;
+    selectedSheetCode = null;
     trackUsage('clear_sheet', { sheetCount: 0 });
     renderSheet();
   });
