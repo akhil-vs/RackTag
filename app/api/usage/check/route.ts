@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromCookies } from "@/lib/auth";
 import { assertBillableAction } from "@/lib/usage";
 
 export async function POST(request: NextRequest) {
@@ -16,14 +15,13 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const session = await getSessionFromCookies();
-    const result = await assertBillableAction(session, action);
+    const result = await assertBillableAction(action);
     if (!result.ok) {
       return NextResponse.json(result.status, { status: 402 });
     }
     return NextResponse.json({ allowed: true });
   } catch (error) {
     console.error("Usage check failed", error);
-    return NextResponse.json({ allowed: true });
+    return NextResponse.json({ allowed: false, error: "Usage check unavailable." }, { status: 503 });
   }
 }

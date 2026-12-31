@@ -37,7 +37,7 @@ function BillingClient() {
         <li>Free: 500 labels/month</li>
         <li>Pilot: 10,000 labels/month (manual activation)</li>
         <li>Pro: unlimited (Stripe subscription)</li>
-        <li>Enterprise: custom annual + SSO, API, webhooks</li>
+        <li>Enterprise: custom annual + API, webhooks</li>
       </ul>
       <button type="button" onClick={startCheckout} disabled={loading}>
         {loading ? "Redirecting…" : "Upgrade to Pro"}

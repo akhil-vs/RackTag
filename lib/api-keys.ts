@@ -32,6 +32,7 @@ export async function authenticateApiKey(rawKey: string) {
     LIMIT 1
   `;
   if (!rows[0]) return null;
+  if (String(rows[0].plan) !== "enterprise") return null;
   await sql`UPDATE api_keys SET last_used_at = NOW() WHERE id = ${rows[0].id}`;
   return {
     orgId: String(rows[0].org_id),

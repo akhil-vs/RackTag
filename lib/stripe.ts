@@ -20,7 +20,7 @@ export function getStripe() {
 export async function createCheckoutSession(input: {
   orgId: string;
   orgName: string;
-  customerEmail: string;
+  customerEmail?: string;
   plan: Extract<PlanId, "pro">;
   successUrl: string;
   cancelUrl: string;
@@ -32,7 +32,7 @@ export async function createCheckoutSession(input: {
   }
   return stripe.checkout.sessions.create({
     mode: "subscription",
-    customer_email: input.customerEmail,
+    ...(input.customerEmail ? { customer_email: input.customerEmail } : {}),
     line_items: [{ price: plan.stripePriceId, quantity: 1 }],
     success_url: input.successUrl,
     cancel_url: input.cancelUrl,

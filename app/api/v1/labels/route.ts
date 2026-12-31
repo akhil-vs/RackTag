@@ -1,18 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { authenticateApiKey } from "@/lib/api-keys";
 import { applyPattern, DEFAULT_TEMPLATES } from "@/lib/templates";
-import { getOrgTemplates } from "@/lib/db";
+import { getDefaultOrganization, getOrgTemplates } from "@/lib/db";
+import { consumeRateLimit } from "@/lib/rate-limit";
+import { getClientIp } from "@/lib/security";
 
 export async function POST(request: NextRequest) {
-  const authHeader = request.headers.get("authorization");
-  const rawKey = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
-  if (!rawKey) {
-    return NextResponse.json({ error: "Missing API key." }, { status: 401 });
-  }
-
-  const auth = await authenticateApiKey(rawKey);
-  if (!auth) {
-    return NextResponse.json({ error: "Invalid API key." }, { status: 401 });
+  const ip = getClientIp(request);
+  const limit = consumeRateLimit(`api:${ip}`, 60, 60 * 1000);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: "Too many requests." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
+    );
   }
 
   let body: {
@@ -27,10 +26,20 @@ export async function POST(request: NextRequest) {
   }
 
   if (body.type === "raw" && body.code) {
-    return NextResponse.json({ code: body.code.trim() });
+    const code = body.code.trim();
+    if (!code || code.length > 512 || /[\u0000-\u001F\u007F]/.test(code)) {
+      return NextResponse.json({ error: "Invalid raw code." }, { status: 400 });
+    }
+    return NextResponse.json({ code });
   }
 
-  const templates = await getOrgTemplates(auth.orgId);
+  let templates = DEFAULT_TEMPLATES;
+  try {
+    const org = await getDefaultOrganization();
+    if (org) templates = await getOrgTemplates(org.id);
+  } catch {
+    templates = DEFAULT_TEMPLATES;
+  }
   const type = body.type ?? "bin";
   const values = body.values ?? {};
 
@@ -99,7 +108,6 @@ export async function GET() {
     endpoints: {
       POST: {
         description: "Generate a label code",
-        auth: "Bearer rtk_…",
         body: {
           type: "bin | cart | cartbin | raw",
           values: "{ xxx, y, zzzz, z }",

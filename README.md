@@ -1,6 +1,6 @@
 # RackTag
 
-Warehouse QR label generator deployed on Vercel with optional enterprise B2B features: organizations, billing, audit export, API, and SSO. Scan tab Speak mode turns a spoken payload or warehouse phrase into a QR label.
+Warehouse QR label generator deployed on Vercel with optional usage analytics, billing, audit export, and a labels API. Scan tab Speak mode turns a spoken payload or warehouse phrase into a QR label.
 
 ## Usage analytics (database)
 
@@ -12,25 +12,27 @@ RackTag can store anonymous usage events in **Vercel Postgres** when users opt i
 2. Go to **Storage** → **Create Database** → **Postgres** (Neon).
 3. Connect the database to the RackTag project.
 4. Open the database **Query** tab and run `sql/init.sql` (optional — the API also creates tables automatically).
-5. Set env vars from `.env.example` (`AUTH_SECRET`, optional Stripe/OIDC/SETUP_TOKEN).
+5. Set env vars from `.env.example` (optional Stripe keys).
 6. Redeploy the project.
 
 Vercel injects `POSTGRES_URL` automatically. Without it, the app still works; analytics requests return `503` and are ignored in the browser.
 
-## Enterprise / paid product
+## Admin
 
 | Route | Purpose |
 |-------|---------|
-| `/login` | Email/password sign-in |
 | `/admin/insights` | Demand validation dashboard (`usage_events` metrics) |
-| `/admin/pilot` | Interview pipeline + manual pilot activation |
+| `/admin/pilot` | Interview pipeline |
 | `/admin/billing` | Stripe Pro checkout |
-| `/admin/audit` | CSV audit export (user + label events) |
-| `/admin/enterprise` | Custom templates, API keys, webhooks, SSO config |
-| `POST /api/v1/labels` | REST label generation (`Authorization: Bearer rtk_…`) |
-| `POST /api/auth/register` | Bootstrap first org (requires `SETUP_TOKEN`) |
+| `/admin/audit` | CSV audit export |
+| `/admin/enterprise` | Custom templates, API keys, webhooks |
+| `POST /api/v1/labels` | REST label generation |
 
-Plans: **free** (500 labels/mo), **pilot** (10k, manual), **pro** (unlimited via Stripe), **enterprise** (SSO + API + webhooks).
+## Production security
+
+The app sends CSP and related browser headers, rate-limits APIs, rejects cross-origin cookie POSTs, and requires HTTPS webhook URLs that cannot target private hosts. Webhook receivers should verify `X-RackTag-Signature`.
+
+Plans: **free** (500 labels/mo), **pilot** (10k, manual), **pro** (unlimited via Stripe), **enterprise** (API + webhooks).
 
 Label templates are loaded from `/api/org/config` and enforced server-side via `/api/usage/check`.
 
