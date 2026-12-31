@@ -30,6 +30,11 @@ export default function RootLayout({
             __html: `(function(){var KEY='racktag_theme';var pref=localStorage.getItem(KEY)||'dark';function resolve(p){if(p==='system'&&window.matchMedia){return window.matchMedia('(prefers-color-scheme:light)').matches?'light':'dark';}return p==='light'?'light':'dark';}document.documentElement.setAttribute('data-theme',resolve(pref));document.documentElement.setAttribute('data-theme-pref',pref);})();`,
           }}
         />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `if("serviceWorker" in navigator){navigator.serviceWorker.getRegistrations().then(function(regs){regs.forEach(function(r){r.unregister();});});}if(window.caches){caches.keys().then(function(keys){keys.filter(function(k){return k.indexOf("racktag")===0;}).forEach(function(k){caches.delete(k);});});}`,
+          }}
+        />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
           href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap"
