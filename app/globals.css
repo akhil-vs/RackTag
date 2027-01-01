@@ -797,6 +797,12 @@
     display:flex; justify-content:space-between; align-items:center;
     flex-wrap:wrap; gap:10px;
   }
+  .sheet-hint{
+    margin:10px 0 0;
+    color:var(--muted, #9aa0ab);
+    font-size:12px;
+    line-height:1.4;
+  }
   .sheet-grid{
     display:grid;
     grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));
@@ -3256,8 +3262,27 @@
       letter-spacing:0.06em;
       text-transform:uppercase;
     }
-    .sheet-item .sheet-qr,
     .sheet-item .sheet-chip-top{ display:none; }
+    .sheet-item .sheet-qr{
+      order:1;
+      flex:0 0 44px;
+      width:44px;
+      height:44px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background:#fbf7e9;
+      border:1px solid #3a4150;
+      border-radius:8px;
+      overflow:hidden;
+    }
+    .sheet-item .sheet-qr canvas,
+    .sheet-item .sheet-qr img{
+      display:block !important;
+      width:100% !important;
+      height:auto !important;
+      max-width:100%;
+    }
     .sheet-item .code{
       flex:1;
       min-width:0;

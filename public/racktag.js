@@ -1,4 +1,5 @@
 (function(){
+  let sheetReady = false;
   // populate button-group selectors (bin levels A–N, cart levels A–J, slots 1–12)
   const letters = Array.from({length:14}, (_,i)=>String.fromCharCode(65+i)); // A–N
   const slots = Array.from({length:12}, (_,i)=>String(i+1)); // 1–12
@@ -1070,6 +1071,7 @@
     renderCartSyntax();
     renderCartBinSyntax();
     renderScanSyntax();
+    syncSheetSelection();
     return code;
   }
 
@@ -2127,6 +2129,7 @@
   const sheetCount = document.getElementById('sheetCount');
   const printSheetEl = document.getElementById('printSheet');
   let selectedSheetCode = null;
+  sheetReady = true;
 
   function escapeRegExp(value){
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -2219,9 +2222,29 @@
     paintStatus('Loaded ' + item.code + ' into the live label', 'ok');
   }
 
+  function liveSheetCode(){
+    const code = tagCode && tagCode.textContent;
+    return code && code !== '—' ? code : null;
+  }
+
+  function syncSheetSelection(){
+    if(!sheetReady) return;
+    const live = liveSheetCode();
+    selectedSheetCode = sheet.some(function(entry){ return entry.code === live; }) ? live : null;
+    if(!sheetGrid) return;
+    sheetGrid.querySelectorAll('.sheet-item').forEach(function(div){
+      const codeEl = div.querySelector('.code');
+      const selected = !!(selectedSheetCode && codeEl && codeEl.textContent === selectedSheetCode);
+      div.classList.toggle('is-selected', selected);
+      div.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
+  }
+
   function renderSheet(){
     sheetGrid.innerHTML = '';
     sheetCount.textContent = sheet.length;
+    const live = liveSheetCode();
+    selectedSheetCode = sheet.some(function(entry){ return entry.code === live; }) ? live : null;
     const printBtn = document.getElementById('printBtn');
     if(printBtn){
       printBtn.disabled = sheet.length === 0;
